@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.73.0] - 2026-11-30
+
 ### Added
 
 - `fir pty serve --detach` starts the PTY server in its own session (same on Linux and macOS) and returns once it answers; `--exit-when-empty[=DUR]` stops it once no window has been alive for DUR (default 30s).
@@ -9,6 +11,7 @@
 
 ### Changed
 
+- Model catalog regenerated: opencode-go added hy4-flash, step-5; removed hungerg-free, hy4-flash-free, step-5-preview (+3 each on aggregators); 17 models with changed pricing/limits.
 - wt / ship-wt: agents are interactive, multi-turn fir sessions again, now in fir's own PTY server instead of the user's tmux (1.72.0 made them single-shot `fir -p`). They exit after `WT_IDLE_EXIT` (default 6h) idle, and the PTY server exits with the last one, so nothing piles up and no service manager is needed.
 
 ### Removed
