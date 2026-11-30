@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- `fir pty serve --detach` starts the PTY server in its own session (same on Linux and macOS) and returns once it answers; `--exit-when-empty[=DUR]` stops it once no window has been alive for DUR (default 30s).
+- Builtin extension `idle_exit`: opt-in via `FIR_IDLE_EXIT=<duration>`; fir exits cleanly (SIGTERM) after that long with no turn running.
+
+### Changed
+
+- wt / ship-wt: agents are interactive, multi-turn fir sessions again, now in fir's own PTY server instead of the user's tmux (1.72.0 made them single-shot `fir -p`). They exit after `WT_IDLE_EXIT` (default 6h) idle, and the PTY server exits with the last one, so nothing piles up and no service manager is needed.
+
+### Removed
+
+- wt `scripts/reap-idle.sh` and the 1.72.0 systemd/nohup runner; superseded by self-exit.
+
 ## [1.72.0] - 2026-11-30
 
 ### Changed

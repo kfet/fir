@@ -219,8 +219,8 @@ Resuming an archive session **forks** it into the local store (message: "Session
 `observe_session` / `send_session` / `stop_session` see only sessions on the local machine. For a session on another host, run the CLI there over ssh (`rexec`) — snapshots need no TTY and always exit:
 
 ```
-# start a named, headless-ish agent (tmux is just the process holder)
-ssh HOST "tmux new -d -s w1 -c ~/proj 'fir --session-name w1'"
+# start a named agent in fir's own PTY server; both clean up after themselves
+ssh HOST "fir pty serve --detach --exit-when-empty=2m && fir pty win w1 agent 'cd ~/proj && FIR_IDLE_EXIT=6h exec fir --session-name w1'"
 
 ssh HOST fir observe                       # what is running there, with status
 ssh HOST fir observe w1 --status --json    # machine-readable status / last error

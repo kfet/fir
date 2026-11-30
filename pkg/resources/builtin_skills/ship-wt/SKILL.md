@@ -31,4 +31,4 @@ The work happens over there. Don't draft designs or touch code here.
    ```
 
 4. Tell the user the worktree path, branch, and status command (the script
-   prints them). The agent is headless and exits after ship-it. Then stop.
+   prints them). The agent exits by itself when it is idle after ship-it. Then stop.

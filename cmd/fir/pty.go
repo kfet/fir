@@ -12,7 +12,10 @@ import (
 // runPTY implements the "fir pty" subcommand.
 // Usage:
 //
-//	fir pty serve              — start the PTY server (foreground)
+//	fir pty serve [--detach] [--exit-when-empty[=DUR]]
+//	                           — start the PTY server; --detach runs it in
+//	                             its own session, --exit-when-empty stops it
+//	                             once no window has been alive for DUR (30s)
 //	fir pty new NAME [WINDOW]  — create session
 //	fir pty win NAME WINDOW [CMD] — create window
 //	fir pty send TARGET TEXT   — send text + Enter
@@ -36,7 +39,30 @@ func runPTY() {
 	args = args[1:]
 
 	if cmd == "serve" {
+		opts, err := parsePTYServeArgs(args)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(2)
+		}
 		sock := firpty.DefaultSocketPath()
+		if opts.detach {
+			rest := make([]string, 0, len(args))
+			for _, a := range args {
+				if a != "--detach" {
+					rest = append(rest, a)
+				}
+			}
+			if err := detachPTYServer(rest, sock); err != nil {
+				fmt.Fprintf(os.Stderr, "error: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println(sock)
+			return
+		}
+		if pingPTY(sock) {
+			fmt.Fprintf(os.Stderr, "error: a PTY server already answers on %s\n", sock)
+			os.Exit(1)
+		}
 		srv, err := firpty.NewServer(sock, nil)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -44,9 +70,12 @@ func runPTY() {
 		}
 		fmt.Fprintf(os.Stderr, "PTY server listening on %s\n", sock)
 		fmt.Println(sock) // stdout for scripts to capture
-		if err := srv.Serve(); err != nil {
-			// Normal shutdown.
+		if opts.exitIdle > 0 {
+			stop := make(chan struct{})
+			defer close(stop)
+			go watchIdle(srv, opts, stop)
 		}
+		_ = srv.Serve() // returns on shutdown or idle exit
 		return
 	}
 

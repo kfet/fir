@@ -1,157 +1,83 @@
 #!/usr/bin/env bash
-# spawn.sh — create a worktree + branch and run a headless fir agent in it.
+# spawn.sh — create a worktree + branch and start a fir agent in it.
 #
-# Usage:
-#   spawn.sh <feature-name> <task-text>        new worktree, new agent
-#   spawn.sh --continue <feature-name> <text>  new turn for a finished agent
-#
+# Usage: spawn.sh <feature-name> <task-text>
 #   feature-name : short kebab-case identifier (branch, worktree, session name)
 #   task-text    : full prompt for the agent, including "Mode: do." or
 #                  "Mode: discuss."
 #
 # Must be run from inside the source repo (current dir = project root).
 #
-# The agent runs `fir -p`: it does the task and EXITS. Nothing waits for
-# input, so finished agents never pile up. There is no tmux: the agent is
-# not in the user's tmux server, and there is no screen to attach to.
-# Watch it with `fir observe <feature-name>`; it is a normal named session.
+# The agent is a normal interactive fir, in a window of fir's own PTY
+# server (`fir pty`), not in the user's tmux. It is multi-turn: talk to it
+# with `fir send <feature-name>`, watch it with `fir observe`.
 #
-# Runner (WT_RUNNER overrides; default: systemd if a user manager is up):
-#   systemd : `systemd-run --user` transient unit fir-wt-<name>. When fir
-#             exits, systemd stops every child process too. RuntimeMaxSec
-#             (WT_MAX_RUNTIME, default 12h) stops a hung agent.
-#   nohup   : detached background process (macOS, no systemd).
-# Both write the agent's output to the log path printed on success.
+# Nothing needs cleaning up by hand, on Linux or macOS alike:
+#   - FIR_IDLE_EXIT (the idle_exit extension) makes the agent exit after
+#     WT_IDLE_EXIT (default 6h) with no turn running;
+#   - the PTY server runs detached (`--detach`) and exits once no window
+#     has been alive for a while (`--exit-when-empty`).
 #
 # WT_FIR_CMD overrides the agent command (default: fir); used by tests.
-# WT_LOG_DIR overrides the log dir (default: $XDG_STATE_HOME/fir/wt).
+# FIR_BIN overrides the fir binary used for `fir pty` (default: fir).
 
 set -euo pipefail
 
-CONTINUE=0
-if [[ "${1:-}" == "--continue" ]]; then
-  CONTINUE=1
-  shift
-fi
 if [[ $# -ne 2 ]]; then
-  echo "usage: spawn.sh [--continue] <feature-name> <task-text>" >&2
+  echo "usage: spawn.sh <feature-name> <task-text>" >&2
   exit 2
 fi
 
 FEATURE="$1"
 TASK_TEXT="$2"
 BRANCH="work/${FEATURE}"
+WORKTREE="${PWD}-wt-${FEATURE}"
+FIR_BIN="${FIR_BIN:-fir}"
 FIR_CMD="${WT_FIR_CMD:-fir}"
-# systemd unit names allow only [A-Za-z0-9:_.-].
-NAME="$(printf %s "$FEATURE" | tr -c 'A-Za-z0-9_.-' '_')"
-UNIT="fir-wt-${NAME}"
-LOG_DIR="${WT_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/fir/wt}"
-LOG="$LOG_DIR/${NAME}.log"
-MAX_RUNTIME="${WT_MAX_RUNTIME:-12h}"
+IDLE_EXIT="${WT_IDLE_EXIT:-6h}"
+# ':' separates session and window in a PTY target.
+NAME="$(printf %s "$FEATURE" | tr ':' '_')"
+TARGET="$NAME:agent"
 
-RUNNER="${WT_RUNNER:-}"
-if [[ -z "$RUNNER" ]]; then
-  if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-    RUNNER="systemd"
-  else
-    RUNNER="nohup"
-  fi
-fi
-case "$RUNNER" in
-  systemd|nohup) ;;
-  *) echo "spawn.sh: WT_RUNNER must be systemd or nohup, not $RUNNER" >&2; exit 2 ;;
-esac
+# q <s> — quote s for a POSIX shell (the PTY window runs `$SHELL -c`).
+q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 
-if (( CONTINUE )); then
-  # Find the existing worktree of this branch.
-  WORKTREE="$(git worktree list --porcelain | awk -v b="refs/heads/$BRANCH" '
-    /^worktree /{w=substr($0,10)} $0=="branch "b{print w; exit}')"
-  if [[ -z "$WORKTREE" ]]; then
-    echo "spawn.sh: no worktree for branch $BRANCH" >&2
-    exit 1
-  fi
-  # -c continues the newest session in the worktree's cwd.
-  FIR_ARGS=(-c -p -n "$FEATURE")
-else
-  WORKTREE="${PWD}-wt-${FEATURE}"
-  FIR_ARGS=(-p -n "$FEATURE")
-fi
+"$FIR_BIN" pty serve --detach --exit-when-empty=2m >/dev/null
 
-# One agent per feature at a time.
-if [[ "$RUNNER" == systemd ]] && systemctl --user is-active --quiet "$UNIT" 2>/dev/null; then
-  echo "spawn.sh: agent $UNIT is still running; wait for it or stop it first" >&2
+if "$FIR_BIN" pty alive "$TARGET" >/dev/null 2>&1; then
+  echo "spawn.sh: agent $NAME is already running; pick another feature name or stop it" >&2
   exit 1
 fi
-PIDFILE="$LOG_DIR/${NAME}.pid"
-if [[ "$RUNNER" == nohup && -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-  echo "spawn.sh: agent $NAME (pid $(cat "$PIDFILE")) is still running; wait for it or stop it first" >&2
-  exit 1
-fi
+# A finished agent's window stays listed; drop it so the name can be reused.
+"$FIR_BIN" pty kill "$NAME" >/dev/null 2>&1 || true
 
-(( CONTINUE )) || git worktree add "$WORKTREE" -b "$BRANCH" >/dev/null
-mkdir -p "$LOG_DIR"
-printf '\n=== %s %s\n' "$(date '+%F %T')" "$( (( CONTINUE )) && echo continue || echo spawn)" >> "$LOG"
+git worktree add "$WORKTREE" -b "$BRANCH" >/dev/null
 
-# $0/$@ keep the task text out of shell parsing. FIR_CMD is a shell word
-# list on purpose (tests pass e.g. "sleep 5 #").
-# The agent writes its own pid: under the nohup runner it is the session
-# leader, so `kill -- -<pid>` stops the whole tree.
-RUN=(bash -c "[ -n \"\${WT_PIDFILE:-}\" ] && echo \$\$ > \"\$WT_PIDFILE\"; $FIR_CMD \"\$@\"" wt-agent "${FIR_ARGS[@]}" "$TASK_TEXT")
+TASK_FILE="$(mktemp "${TMPDIR:-/tmp}/firtask.XXXXXX")"
+printf '%s\n' "$TASK_TEXT" > "$TASK_FILE"
 
-if [[ "$RUNNER" == systemd ]]; then
-  # A user unit does not inherit this shell's env. Pass PATH and what fir,
-  # git push and go builds may read from it.
-  ENVS=(--setenv=PATH="$PATH" --setenv=HOME="$HOME")
-  while IFS='=' read -r k _; do
-    ENVS+=(--setenv="$k")
-  done < <(env | grep -E '^((FIR_|ANTHROPIC_|OPENAI_|GEMINI_|GOOGLE_|POE_|OPENROUTER_|AWS_|CLAUDE_|GO)[A-Za-z0-9_]*|SSH_AUTH_SOCK|GH_TOKEN|GITHUB_TOKEN|XDG_(CONFIG|DATA|STATE|CACHE)_HOME)=' || true)
-  systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
-  systemd-run --user --quiet --collect --unit="$UNIT" \
-    --working-directory="$WORKTREE" \
-    --property=RuntimeMaxSec="$MAX_RUNTIME" \
-    --property=StandardOutput=append:"$LOG" \
-    --property=StandardError=append:"$LOG" \
-    "${ENVS[@]}" -- "${RUN[@]}"
-  alive() { systemctl --user is-active --quiet "$UNIT"; }
-  STOP="systemctl --user stop $UNIT"
-else
-  rm -f "$PIDFILE"
-  # Redirect the whole subshell: an intermediate fork must not keep this
-  # script's stdout open, or a caller that reads it waits for the agent.
-  (
-    cd "$WORKTREE" || exit 1
-    # macOS has no setsid(1); perl's POSIX::setsid does the same.
-    if command -v setsid >/dev/null 2>&1; then
-      WT_PIDFILE="$PIDFILE" nohup setsid "${RUN[@]}" &
-    else
-      WT_PIDFILE="$PIDFILE" nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' -- "${RUN[@]}" &
-    fi
-  ) >> "$LOG" 2>&1 < /dev/null
-  for _ in $(seq 50); do [[ -s "$PIDFILE" ]] && break; sleep 0.1; done
-  alive() { kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
-  STOP="kill -- -\$(cat $PIDFILE)"
-fi
+# Read the task, delete its file, then become the agent. The window's
+# environment is the PTY server's, so the agent's settings go here.
+CMD="cd $(q "$WORKTREE") && t=\$(cat $(q "$TASK_FILE")) && rm -f $(q "$TASK_FILE") && FIR_IDLE_EXIT=$(q "$IDLE_EXIT") exec $FIR_CMD --session-name $(q "$FEATURE") \"\$t\""
+# The window runs `$SHELL -c`; hand the command to /bin/sh so fish or
+# another non-POSIX login shell cannot break it.
+"$FIR_BIN" pty win "$NAME" agent "exec /bin/sh -c $(q "$CMD")" >/dev/null
 
-# The runner returns as soon as the process starts. A real agent runs for
-# minutes; one that is gone after a second failed to start.
+# A real agent runs for minutes; one that is gone after a second failed.
 sleep 1
-if ! alive; then
+if ! "$FIR_BIN" pty alive "$TARGET" >/dev/null 2>&1; then
   {
     echo "AGENT EXITED AT ONCE — investigate (worktree at $WORKTREE)"
-    echo "last lines of $LOG:"
-    tail -n 20 "$LOG"
+    echo "last screen:"
+    "$FIR_BIN" pty capture "$TARGET" 40 2>&1 || true
   } >&2
   exit 1
 fi
 
 echo "worktree: $WORKTREE"
 echo "branch:   $BRANCH"
-echo "agent:    $FEATURE"
-if [[ "$RUNNER" == systemd ]]; then
-  echo "runner:   systemd unit $UNIT (max $MAX_RUNTIME)"
-else
-  echo "runner:   pid $(cat "$PIDFILE")"
-fi
-echo "log:      $LOG"
+echo "agent:    $FEATURE (exits after $IDLE_EXIT idle)"
 echo "status:   fir observe $FEATURE --status"
-echo "stop:     $STOP"
+echo "talk:     fir send $FEATURE --wait --timeout 10m '<message>'"
+echo "screen:   fir pty capture $TARGET"
+echo "stop:     fir pty kill $NAME"
