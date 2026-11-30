@@ -9,6 +9,7 @@
 ### Removed
 
 - wt `scripts/gc.sh` (tmux window sweep); no longer needed. `reap-idle.sh` stays for old tmux leftovers.
+
 ### Fixed
 
 - A quick-reply "stopping" verdict or Esc abort that lands mid-tool-call no longer shows "Stream error (mid-tool-call): retrying" or injects a false network/stream-error note (agent v0.6.4).
