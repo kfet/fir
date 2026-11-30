@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [1.72.0] - 2026-11-30
+
 ### Changed
 
+- Model catalog regenerated: huggingface added 4 models (Qwen2.5-72B-Instruct, Qwen3-14B, Qwen3-VL-8B-Instruct, LFM2.5-24B-A2B) and removed 26 (MiniMax-M2/M2.1, Hermes-3-70B, Qwen3-8B, … +22 more); 36 models with changed pricing/limits.
 - wt / ship-wt: spawned agents now run headless (`fir -p`) instead of in the user's tmux server. Under systemd each agent is a transient user unit `fir-wt-<feature>` (`RuntimeMaxSec`, default 12h, via `WT_MAX_RUNTIME`); elsewhere a detached `nohup setsid` process. The agent exits when its task is done, so idle agents and their child processes no longer pile up. Output goes to `$XDG_STATE_HOME/fir/wt/<feature>.log`. `spawn.sh --continue <feature> <msg>` starts the next turn in the same worktree and session.
 
 ### Removed
