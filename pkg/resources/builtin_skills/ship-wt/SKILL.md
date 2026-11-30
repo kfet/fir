@@ -30,5 +30,5 @@ The work happens over there. Don't draft designs or touch code here.
    bash "$(dirname "$SKILL_DIR")/wt/scripts/spawn.sh" <feature-name> "<task text including mode tag and the ship-it instruction>"
    ```
 
-4. Tell the user the worktree path, branch, and window name (the script prints
-   them). Then stop.
+4. Tell the user the worktree path, branch, and status command (the script
+   prints them). The agent is headless and exits after ship-it. Then stop.

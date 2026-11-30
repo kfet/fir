@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- wt / ship-wt: spawned agents now run headless (`fir -p`) instead of in the user's tmux server. Under systemd each agent is a transient user unit `fir-wt-<feature>` (`RuntimeMaxSec`, default 12h, via `WT_MAX_RUNTIME`); elsewhere a detached `nohup setsid` process. The agent exits when its task is done, so idle agents and their child processes no longer pile up. Output goes to `$XDG_STATE_HOME/fir/wt/<feature>.log`. `spawn.sh --continue <feature> <msg>` starts the next turn in the same worktree and session.
+
+### Removed
+
+- wt `scripts/gc.sh` (tmux window sweep); no longer needed. `reap-idle.sh` stays for old tmux leftovers.
+
 ## [1.71.2] - 2026-11-27
 
 ### Changed

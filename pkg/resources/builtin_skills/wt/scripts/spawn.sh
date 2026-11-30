@@ -1,88 +1,157 @@
 #!/usr/bin/env bash
-# spawn.sh — create a worktree + branch and launch fir in its own detached tmux session.
+# spawn.sh — create a worktree + branch and run a headless fir agent in it.
 #
-# Usage: spawn.sh <feature-name> <task-text>
-#   feature-name : short kebab-case identifier (used for branch, worktree, window)
-#   task-text    : full prompt for the spawned fir agent, including "Mode: do." or "Mode: discuss."
+# Usage:
+#   spawn.sh <feature-name> <task-text>        new worktree, new agent
+#   spawn.sh --continue <feature-name> <text>  new turn for a finished agent
+#
+#   feature-name : short kebab-case identifier (branch, worktree, session name)
+#   task-text    : full prompt for the agent, including "Mode: do." or
+#                  "Mode: discuss."
 #
 # Must be run from inside the source repo (current dir = project root).
-# On success prints the worktree path, branch, tmux session/window, and an
-# attach hint.
 #
-# Each agent gets its OWN tmux session. `tmux new-window` with no -t (and an
-# empty $TMUX, as in relay/ACP mode) lands in the most recently used session,
-# which may belong to an unrelated tool — and dies with it when that tool runs
-# `tmux kill-session`.
+# The agent runs `fir -p`: it does the task and EXITS. Nothing waits for
+# input, so finished agents never pile up. There is no tmux: the agent is
+# not in the user's tmux server, and there is no screen to attach to.
+# Watch it with `fir observe <feature-name>`; it is a normal named session.
+#
+# Runner (WT_RUNNER overrides; default: systemd if a user manager is up):
+#   systemd : `systemd-run --user` transient unit fir-wt-<name>. When fir
+#             exits, systemd stops every child process too. RuntimeMaxSec
+#             (WT_MAX_RUNTIME, default 12h) stops a hung agent.
+#   nohup   : detached background process (macOS, no systemd).
+# Both write the agent's output to the log path printed on success.
 #
 # WT_FIR_CMD overrides the agent command (default: fir); used by tests.
+# WT_LOG_DIR overrides the log dir (default: $XDG_STATE_HOME/fir/wt).
 
 set -euo pipefail
 
+CONTINUE=0
+if [[ "${1:-}" == "--continue" ]]; then
+  CONTINUE=1
+  shift
+fi
 if [[ $# -ne 2 ]]; then
-  echo "usage: spawn.sh <feature-name> <task-text>" >&2
+  echo "usage: spawn.sh [--continue] <feature-name> <task-text>" >&2
   exit 2
 fi
 
 FEATURE="$1"
 TASK_TEXT="$2"
 BRANCH="work/${FEATURE}"
-WORKTREE="${PWD}-wt-${FEATURE}"
 FIR_CMD="${WT_FIR_CMD:-fir}"
-# tmux rejects '.' and ':' in session names.
-NAME="$(printf %s "$FEATURE" | tr '.:' '__')"
+# systemd unit names allow only [A-Za-z0-9:_.-].
+NAME="$(printf %s "$FEATURE" | tr -c 'A-Za-z0-9_.-' '_')"
+UNIT="fir-wt-${NAME}"
+LOG_DIR="${WT_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/fir/wt}"
+LOG="$LOG_DIR/${NAME}.log"
+MAX_RUNTIME="${WT_MAX_RUNTIME:-12h}"
 
-# '=' forces an exact match; without it has-session matches by prefix.
-if tmux has-session -t "=$NAME" 2>/dev/null; then
-  echo "spawn.sh: tmux session $NAME already exists; pick another feature name or kill it" >&2
+RUNNER="${WT_RUNNER:-}"
+if [[ -z "$RUNNER" ]]; then
+  if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    RUNNER="systemd"
+  else
+    RUNNER="nohup"
+  fi
+fi
+case "$RUNNER" in
+  systemd|nohup) ;;
+  *) echo "spawn.sh: WT_RUNNER must be systemd or nohup, not $RUNNER" >&2; exit 2 ;;
+esac
+
+if (( CONTINUE )); then
+  # Find the existing worktree of this branch.
+  WORKTREE="$(git worktree list --porcelain | awk -v b="refs/heads/$BRANCH" '
+    /^worktree /{w=substr($0,10)} $0=="branch "b{print w; exit}')"
+  if [[ -z "$WORKTREE" ]]; then
+    echo "spawn.sh: no worktree for branch $BRANCH" >&2
+    exit 1
+  fi
+  # -c continues the newest session in the worktree's cwd.
+  FIR_ARGS=(-c -p -n "$FEATURE")
+else
+  WORKTREE="${PWD}-wt-${FEATURE}"
+  FIR_ARGS=(-p -n "$FEATURE")
+fi
+
+# One agent per feature at a time.
+if [[ "$RUNNER" == systemd ]] && systemctl --user is-active --quiet "$UNIT" 2>/dev/null; then
+  echo "spawn.sh: agent $UNIT is still running; wait for it or stop it first" >&2
+  exit 1
+fi
+PIDFILE="$LOG_DIR/${NAME}.pid"
+if [[ "$RUNNER" == nohup && -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+  echo "spawn.sh: agent $NAME (pid $(cat "$PIDFILE")) is still running; wait for it or stop it first" >&2
   exit 1
 fi
 
-git worktree add "$WORKTREE" -b "$BRANCH" >/dev/null
+(( CONTINUE )) || git worktree add "$WORKTREE" -b "$BRANCH" >/dev/null
+mkdir -p "$LOG_DIR"
+printf '\n=== %s %s\n' "$(date '+%F %T')" "$( (( CONTINUE )) && echo continue || echo spawn)" >> "$LOG"
 
-TASK_FILE="$(mktemp -t firtask.XXXXXX)"
-printf '%s\n' "$TASK_TEXT" > "$TASK_FILE"
+# $0/$@ keep the task text out of shell parsing. FIR_CMD is a shell word
+# list on purpose (tests pass e.g. "sleep 5 #").
+# The agent writes its own pid: under the nohup runner it is the session
+# leader, so `kill -- -<pid>` stops the whole tree.
+RUN=(bash -c "[ -n \"\${WT_PIDFILE:-}\" ] && echo \$\$ > \"\$WT_PIDFILE\"; $FIR_CMD \"\$@\"" wt-agent "${FIR_ARGS[@]}" "$TASK_TEXT")
 
-# The session runs fir directly and ends when fir exits: no trailing shell,
-# so finished agents do not leave idle sessions behind (which tmux-resurrect
-# would then restore). The task file is removed by the same command line.
-#
-# Capture the new window's id (tmux's stable `@N` handle) so verification is
-# immune to spacing in the default list-windows output AND to cross-session
-# name collisions (e.g. a stale window with the same FEATURE name in another
-# session would otherwise produce a false-positive).
-WIN_ID="$(tmux new-session -d -s "$NAME" -n "$FEATURE" -c "$WORKTREE" -P -F '#{window_id}' \
-  "$FIR_CMD --session-name $FEATURE \"\$(cat $TASK_FILE)\"; rm -f $TASK_FILE")"
+if [[ "$RUNNER" == systemd ]]; then
+  # A user unit does not inherit this shell's env. Pass PATH and what fir,
+  # git push and go builds may read from it.
+  ENVS=(--setenv=PATH="$PATH" --setenv=HOME="$HOME")
+  while IFS='=' read -r k _; do
+    ENVS+=(--setenv="$k")
+  done < <(env | grep -E '^((FIR_|ANTHROPIC_|OPENAI_|GEMINI_|GOOGLE_|POE_|OPENROUTER_|AWS_|CLAUDE_|GO)[A-Za-z0-9_]*|SSH_AUTH_SOCK|GH_TOKEN|GITHUB_TOKEN|XDG_(CONFIG|DATA|STATE|CACHE)_HOME)=' || true)
+  systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
+  systemd-run --user --quiet --collect --unit="$UNIT" \
+    --working-directory="$WORKTREE" \
+    --property=RuntimeMaxSec="$MAX_RUNTIME" \
+    --property=StandardOutput=append:"$LOG" \
+    --property=StandardError=append:"$LOG" \
+    "${ENVS[@]}" -- "${RUN[@]}"
+  alive() { systemctl --user is-active --quiet "$UNIT"; }
+  STOP="systemctl --user stop $UNIT"
+else
+  rm -f "$PIDFILE"
+  # Redirect the whole subshell: an intermediate fork must not keep this
+  # script's stdout open, or a caller that reads it waits for the agent.
+  (
+    cd "$WORKTREE" || exit 1
+    # macOS has no setsid(1); perl's POSIX::setsid does the same.
+    if command -v setsid >/dev/null 2>&1; then
+      WT_PIDFILE="$PIDFILE" nohup setsid "${RUN[@]}" &
+    else
+      WT_PIDFILE="$PIDFILE" nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' -- "${RUN[@]}" &
+    fi
+  ) >> "$LOG" 2>&1 < /dev/null
+  for _ in $(seq 50); do [[ -s "$PIDFILE" ]] && break; sleep 0.1; done
+  alive() { kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+  STOP="kill -- -\$(cat $PIDFILE)"
+fi
 
-# tmux returns success as soon as the command launches; verify the window is
-# still alive (fir could fail to start and the window die before our check).
-# Short retry handles fresh-server edge cases.
-found=
-deadline=$((SECONDS + 5))
-while (( SECONDS <= deadline )); do
-  if tmux display-message -p -t "$WIN_ID" '' >/dev/null 2>&1; then
-    found=1
-    break
-  fi
-  sleep 0.1
-done
-
-if [[ -z "$found" ]]; then
+# The runner returns as soon as the process starts. A real agent runs for
+# minutes; one that is gone after a second failed to start.
+sleep 1
+if ! alive; then
   {
-    echo "WINDOW MISSING — investigate (worktree at $WORKTREE)"
-    echo "tmux list-windows -a output:"
-    tmux list-windows -a 2>&1 || true
-    echo "tmux list-sessions output:"
-    tmux list-sessions 2>&1 || true
+    echo "AGENT EXITED AT ONCE — investigate (worktree at $WORKTREE)"
+    echo "last lines of $LOG:"
+    tail -n 20 "$LOG"
   } >&2
   exit 1
 fi
 
 echo "worktree: $WORKTREE"
 echo "branch:   $BRANCH"
-echo "session:  $NAME"
-echo "window:   $FEATURE"
-if [[ -n "${TMUX:-}" ]]; then
-  echo "attach:   tmux switch-client -t $NAME"
+echo "agent:    $FEATURE"
+if [[ "$RUNNER" == systemd ]]; then
+  echo "runner:   systemd unit $UNIT (max $MAX_RUNTIME)"
 else
-  echo "attach:   tmux attach -t $NAME"
+  echo "runner:   pid $(cat "$PIDFILE")"
 fi
+echo "log:      $LOG"
+echo "status:   fir observe $FEATURE --status"
+echo "stop:     $STOP"
