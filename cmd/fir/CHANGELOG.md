@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `fir pty kill` no longer leaves an agent marked `crashed` in `fir observe`. Interactive fir now treats SIGHUP like SIGTERM: a clean shutdown (never a re-exec), with a 5s hard deadline and a second signal exiting at once. firpty v0.3.0 hangs up the window's program alone before its process group, so extensions stay alive to record the session as `ended`.
+
 ## [1.76.0] - 2026-12-01
 
 ### Changed

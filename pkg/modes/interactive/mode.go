@@ -719,21 +719,16 @@ func formatDiagnostics(t *itheme.Theme, header string, diags []resources.Resourc
 func (m *InteractiveMode) Run() error {
 	m.running = true
 
-	// Handle SIGINT/SIGTERM for clean shutdown (e.g. kill from another terminal).
-	// SIGHUP is intentionally left at its default action (terminate) so that
-	// tmux/ssh-driven hangups cleanly kill fir instead of triggering a
-	// re-exec that would orphan MCP/extension subprocess trees.
+	// SIGINT, SIGTERM and SIGHUP all mean "exit cleanly": shutdown runs, so
+	// session_shutdown fires and extensions record the session as ended.
+	// SIGHUP is the signal a PTY host (fir pty, tmux, ssh) sends when the
+	// terminal goes away. It must NEVER trigger a re-exec: an old
+	// SIGHUP->reexec handler orphaned MCP/extension trees on every hangup
+	// (see pkg/session/reexec). Clean exit only.
 	// Note: in raw mode Ctrl+C is handled as input (\x03), not as SIGINT.
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		select {
-		case <-sigCh:
-			m.Shutdown()
-		case <-m.ctx.Done():
-		}
-		signal.Stop(sigCh)
-	}()
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	go m.watchSignals(sigCh, os.Exit, signalExitGrace)
 
 	// Restore sidecar state from a previous reexec (queued messages, editor text).
 	m.restoreReexecSidecar()
@@ -754,6 +749,28 @@ func (m *InteractiveMode) Run() error {
 
 	m.shutdown()
 	return nil
+}
+
+// signalExitGrace bounds a signal-driven shutdown. After a hangup the tty is
+// often gone and teardown can block on it; fir must still exit.
+const signalExitGrace = 5 * time.Second
+
+// watchSignals starts a clean shutdown on the first signal. A clean exit ends
+// the process before grace runs out, so exit is only reached when a second
+// signal arrives or shutdown hangs; it then exits at once with status 1.
+func (m *InteractiveMode) watchSignals(sigCh chan os.Signal, exit func(int), grace time.Duration) {
+	defer signal.Stop(sigCh)
+	select {
+	case <-sigCh:
+	case <-m.ctx.Done():
+		return
+	}
+	m.Shutdown()
+	select {
+	case <-sigCh:
+	case <-time.After(grace):
+	}
+	exit(1)
 }
 
 // Shutdown cleanly stops the interactive mode.
