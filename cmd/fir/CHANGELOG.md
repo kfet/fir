@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [1.75.1] - 2026-12-01
+
 ### Changed
 
+- **Model catalog regenerated**: added `huggingface/Qwen/Qwen3-Coder-480B-A35B-Instruct`, `huggingface/RadixArk/DaisyRose-27B` (+2 on aggregators); removed `opencode-go/kimi-k2.7-code`, `opencode/kimi-k2.7-code` (+4 on aggregators); 38 models with changed pricing/limits.
 - Login prompts: device code shown alone on its own line for easy copying on phones; Codex/Antigravity/Poe browser instructions explain pasting the address back when fir runs on another machine.
 
 ## [1.75.0] - 2026-11-30
