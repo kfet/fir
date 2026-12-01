@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.77.0] - 2026-12-01
+
+### Changed
+
+- **Model catalog regenerated**: 2 models with changed pricing/limits (google: gemini-4-argon, gemini-4-carbon).
+
 ### Added
 
 - ACP: `initialize` announces `agentCapabilities._meta.auth = {wait, classify}`, and call 2 with `_meta.auth.classify: true` lets fir decide whether a message is a login paste (per-provider rules, state checked against the auth URL): it answers `not_a_paste` (login stays pending) or `unknown_login` so relays forward chat instead of guessing.
