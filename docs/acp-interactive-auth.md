@@ -35,7 +35,25 @@ Wait:            authenticate { methodId, _meta: { auth: { interactive: true, id
                  → blocks until the flow ends by ANY source (call 2, loopback
                    callback, device-code poll, cancel, timeout), then
                    { _meta: { auth: { state: "ok" | "cancelled", id } } } or JSON-RPC error
+
+Classify:        call 2 plus classify: true — fir decides whether `redirect` is a paste:
+                 → { _meta: { auth: { state: "not_a_paste", id } } }    not a paste; login stays pending
+                 → { _meta: { auth: { state: "unknown_login", id } } }  id unknown or finished
+                 → otherwise as call 2 (ok or JSON-RPC error)
 ```
+
+- Capability: fir announces both extensions at `initialize` as
+  `agentCapabilities._meta.auth = { wait: true, classify: true }`. Clients
+  must not send `wait` or `classify` to an agent that does not announce them.
+- Classify lets a relay send every chat message to fir while a login is
+  pending. A paste is a redirect URL, `code#state` or `code=…&state=…` whose
+  state matches the auth URL's `state` (when it has one), or a bare code that
+  fits the provider's format (Google: `4/…`; others: a long token of URL-safe
+  characters mixing letters and digits). Text with spaces is never a paste.
+  On `not_a_paste` or `unknown_login` the relay forwards the message to the
+  agent as chat; on any state it does not recognise it should do the same.
+  A paste that passes classification but fails token exchange still ends the
+  login with an error.
 
 - Wait lets a client learn that a login finished out of band (device code,
   browser on the agent host) so it can stop treating the next chat message as

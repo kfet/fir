@@ -57,7 +57,7 @@ func (pa *firAgent) authenticateMCP(reqCtx context.Context, methodID, server str
 		return pa.waitPendingAuth(reqCtx, methodID, in.ID)
 	}
 	if in.Redirect != "" {
-		return pa.completePendingAuth(reqCtx, methodID, in.ID, in.Redirect)
+		return pa.completePendingAuth(reqCtx, methodID, in)
 	}
 	if !in.Interactive {
 		return acpsdk.AuthenticateResponse{}, errMCPAuthNeedsInteractive

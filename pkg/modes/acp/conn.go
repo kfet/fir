@@ -106,6 +106,9 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 				capMeta[mcpExtKey] = mcpCapability()
 				// fir extension: _fir/session/steer (steer.go).
 				capMeta[steerExtKey] = map[string]any{"method": SteerMethod}
+				// fir extension: interactive login wait + paste classify
+				// (auth_interactive.go).
+				capMeta[authCapKey] = authCapability()
 				caps["_meta"] = capMeta
 			}
 			// Replace authMethods with extended format (RFD auth-methods).

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- ACP: `initialize` announces `agentCapabilities._meta.auth = {wait, classify}`, and call 2 with `_meta.auth.classify: true` lets fir decide whether a message is a login paste (per-provider rules, state checked against the auth URL): it answers `not_a_paste` (login stays pending) or `unknown_login` so relays forward chat instead of guessing.
+
 ## [1.76.1] - 2026-12-01
 
 ### Changed

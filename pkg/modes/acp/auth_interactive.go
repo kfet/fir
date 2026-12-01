@@ -40,6 +40,10 @@ import (
 //	                   loopback, device-code poll, cancel, timeout):
 //	                   state "ok" / "cancelled", or a JSON-RPC error.
 //
+//	Classify:        call 2 with classify: true → state "not_a_paste" (login
+//	                 stays pending), "unknown_login", or the call-2 result.
+//	                 Announced with wait as agentCapabilities._meta.auth.
+//
 //	Cancel:          { methodId, _meta: { auth: { interactive: true, cancel: true } } }
 //	                 → cancels any in-flight login for methodId; response state: "cancelled".
 //
@@ -53,6 +57,12 @@ const (
 	authStateNeedsRedirect = "needs_redirect"
 	authStateOK            = "ok"
 	authStateCancelled     = "cancelled"
+	// authStateNotAPaste answers a classify call whose text is not a
+	// redirect/code for this login; the login stays pending.
+	authStateNotAPaste = "not_a_paste"
+	// authStateUnknownLogin answers a classify call whose login id is
+	// unknown or already finished.
+	authStateUnknownLogin = "unknown_login"
 )
 
 // pendingAuthTimeout bounds how long a parked Login goroutine waits for
@@ -87,6 +97,15 @@ type pendingAuth struct {
 	// cancelled is set before an explicit cancel so waiters report
 	// state "cancelled" rather than a context error.
 	cancelled atomic.Bool
+	// authURL is the URL handed out on call 1; classifyPaste reads its
+	// state parameter and host.
+	authURL atomic.Value // string
+}
+
+// url returns the auth URL handed out on call 1, or "".
+func (p *pendingAuth) url() string {
+	s, _ := p.authURL.Load().(string)
+	return s
 }
 
 // authMetaIn is the parsed form of the request `_meta.auth` object.
@@ -96,6 +115,7 @@ type authMetaIn struct {
 	Redirect    string
 	Cancel      bool
 	Wait        bool   // block until the login id finishes by any source
+	Classify    bool   // call 2: fir decides whether Redirect is a paste
 	SessionID   string // ACP session whose MCP manager runs an mcp:* login
 }
 
@@ -126,6 +146,9 @@ func parseAuthMeta(meta any) authMetaIn {
 	}
 	if v, ok := a["wait"].(bool); ok {
 		out.Wait = v
+	}
+	if v, ok := a["classify"].(bool); ok {
+		out.Classify = v
 	}
 	if v, ok := a["sessionId"].(string); ok {
 		out.SessionID = v
@@ -166,7 +189,7 @@ func (pa *firAgent) authenticateOAuthInteractive(reqCtx context.Context, method 
 
 	// Call 2: a redirect was supplied → submit to the parked Login.
 	if in.Redirect != "" {
-		return pa.completePendingAuth(reqCtx, method.Id, in.ID, in.Redirect)
+		return pa.completePendingAuth(reqCtx, method.Id, in)
 	}
 
 	// Call 1: start a new login flow.
@@ -274,6 +297,7 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 	// was cancelled by the relay.
 	select {
 	case info := <-pending.authInfo:
+		pending.authURL.Store(info.URL)
 		firlog.Info("acp oauth interactive: auth url ready", "method", pl.methodID, "id", pending.id, "url", info.URL, "short_url", info.ShortURL)
 		return acpsdk.AuthenticateResponse{
 			Meta: authResponseMeta(authStateNeedsRedirect, pending.id, info.URL, info.ShortURL, info.Instructions),
@@ -295,12 +319,31 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 
 // completePendingAuth feeds the supplied redirect URL into the parked Login
 // goroutine and waits for it to finish.
-func (pa *firAgent) completePendingAuth(reqCtx context.Context, methodID, id, redirect string) (acpsdk.AuthenticateResponse, error) {
+//
+// With in.Classify set, fir first decides whether the text is a paste for
+// this login at all: if not, it answers state "not_a_paste" and leaves the
+// login pending; an unknown or finished id answers "unknown_login".
+func (pa *firAgent) completePendingAuth(reqCtx context.Context, methodID string, in authMetaIn) (acpsdk.AuthenticateResponse, error) {
+	id, redirect := in.ID, in.Redirect
+	var pending *pendingAuth
+	if id != "" {
+		pending = pa.lookupPendingAuth(id)
+	}
+	if pending != nil && pending.methodID != methodID {
+		pending = nil
+	}
+	if in.Classify {
+		if pending == nil {
+			return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateUnknownLogin, id, "", "", "")}, nil
+		}
+		if !classifyPaste(pending.url(), redirect) {
+			return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateNotAPaste, id, "", "", "")}, nil
+		}
+	}
 	if id == "" {
 		return acpsdk.AuthenticateResponse{}, errNoPendingAuth
 	}
-	pending := pa.lookupPendingAuth(id)
-	if pending == nil || pending.methodID != methodID {
+	if pending == nil {
 		// A paste for one method must never feed another method's flow.
 		return acpsdk.AuthenticateResponse{}, fmt.Errorf("%w: %s", errNoPendingAuth, id)
 	}
