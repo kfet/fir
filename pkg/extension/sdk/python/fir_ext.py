@@ -3311,11 +3311,13 @@ class Context:
         ``adaptive_thinking`` (its thinking is ALWAYS ON, so a request to
         disable reasoning is downgraded to minimal effort rather than
         honoured). Both booleans are omitted when false, and absent entirely
-        on older hosts.
+        on older hosts. ``cost_input`` / ``cost_output`` (USD per million
+        tokens) and ``swe_score`` (SWE-bench Verified, 0-100) are
+        provider-agnostic ranking signals; 0 or absent means unknown.
 
         Extensions use this to adapt routing to runtime availability — e.g.
-        the aside advisor degrades to the highest available flagship when its
-        configured default has gone unavailable.
+        the aside advisor ranks the executor provider's live models by
+        strength and price instead of hardcoding model ids.
 
         Tolerates older hosts that don't implement the verb: any RPC error
         (method-not-found, etc.) is swallowed and ``[]`` is returned so

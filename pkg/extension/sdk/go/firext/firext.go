@@ -609,9 +609,14 @@ func (c *Context) SideQuery(question string, timeoutSec int) (string, error) {
 
 // AvailableModel is one entry returned by Context.AvailableModels.
 type AvailableModel struct {
-	Provider string `json:"provider"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	Provider         string  `json:"provider"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Reasoning        bool    `json:"reasoning,omitempty"`
+	AdaptiveThinking bool    `json:"adaptive_thinking,omitempty"`
+	CostInput        float64 `json:"cost_input"`
+	CostOutput       float64 `json:"cost_output"`
+	SWEScore         float64 `json:"swe_score"`
 }
 
 // AvailableModels returns the models the session currently considers live

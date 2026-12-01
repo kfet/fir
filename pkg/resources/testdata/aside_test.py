@@ -630,7 +630,7 @@ class TestAdvisorEscalation(unittest.TestCase):
 
 
 class TestLoadAdvisorConfig(unittest.TestCase):
-    """Cover the default-vs-config matrix for _load_advisor_config."""
+    """Cover the default-vs-config matrix for the advisor key."""
 
     def setUp(self):
         import tempfile
@@ -644,44 +644,23 @@ class TestLoadAdvisorConfig(unittest.TestCase):
         self.mod = _load_aside()
         self._cfg_path = self.mod.Path(self._tmp.name) / "aside.json"
 
-    def test_missing_file_returns_default(self):
-        cfg = self.mod._load_advisor_config()
-        self.assertIsNotNone(cfg)
-        # Default is now an ordered fallback CHAIN (list of specs). The head
-        # tracks _DEFAULT_ADVISOR_SPEC; if someone bumps it to a newer
-        # flagship, the test still passes — we only assert the family.
-        self.assertIsInstance(cfg, list)
-        self.assertGreaterEqual(len(cfg), 1)
-        head = cfg[0]
-        self.assertEqual(head["provider"], "anthropic")
-        self.assertTrue(head["model"].startswith("claude-"))
-
-    def test_default_is_anthropic_flagship(self):
-        # Floor for "no config" UX. Bump alongside _DEFAULT_ADVISOR_SPEC.
-        spec = self.mod._DEFAULT_ADVISOR_SPEC
-        self.assertTrue(spec.startswith("anthropic/claude-"))
-        # Fable (the Mythos-class flagship) or a 4.7+ Opus are acceptable.
-        model = spec.split("/", 1)[1]
-        if model.startswith("claude-fable-"):
-            major = int(model.split("claude-fable-")[1].split("-")[0])
-            self.assertGreaterEqual(major, 5)
-        else:
-            self.assertTrue(model.startswith("claude-opus-"))
-            tail = model.split("claude-opus-")[1]
-            major, minor = (int(p) for p in tail.split("-")[:2])
-            self.assertGreaterEqual((major, minor), (4, 7))
+    def test_missing_file_returns_derived_default(self):
+        # No hardcoded default: an empty chain that runtime derives from the
+        # executor's provider.
+        self.assertEqual(self.mod._load_role_config_source("advisor")[0], [])
+        self.assertEqual(self.mod._load_role_config_source("advisor"), ([], True))
 
     def test_explicit_off_returns_none(self):
         self._cfg_path.write_text('{"advisor": "off"}')
-        self.assertIsNone(self.mod._load_advisor_config())
+        self.assertIsNone(self.mod._load_role_config_source("advisor")[0])
 
     def test_explicit_null_returns_none(self):
         self._cfg_path.write_text('{"advisor": null}')
-        self.assertIsNone(self.mod._load_advisor_config())
+        self.assertIsNone(self.mod._load_role_config_source("advisor")[0])
 
     def test_pinned_spec_returns_pinned(self):
         self._cfg_path.write_text('{"advisor": "anthropic/claude-opus-4-x:high"}')
-        cfg = self.mod._load_advisor_config()
+        cfg = self.mod._load_role_config_source("advisor")[0]
         self.assertEqual(
             cfg,
             {"provider": "anthropic", "model": "claude-opus-4-x", "effort": "high"},
@@ -691,21 +670,16 @@ class TestLoadAdvisorConfig(unittest.TestCase):
         # A bad spec should not silently disable escalation — fall back to
         # the bundled default chain so the feature keeps working.
         self._cfg_path.write_text('{"advisor": "not-a-spec"}')
-        cfg = self.mod._load_advisor_config()
-        self.assertIsNotNone(cfg)
-        self.assertIsInstance(cfg, list)
-        self.assertEqual(cfg[0]["provider"], "anthropic")
+        self.assertEqual(self.mod._load_role_config_source("advisor")[0], [])
 
     def test_corrupt_json_falls_back_to_default(self):
         self._cfg_path.write_text("not json")
-        cfg = self.mod._load_advisor_config()
-        self.assertIsNotNone(cfg)
-        self.assertIsInstance(cfg, list)
+        self.assertEqual(self.mod._load_role_config_source("advisor")[0], [])
 
     def test_string_config_returns_single_dict_backcompat(self):
         # A single string stays a single dict (back-compat) — NOT a chain.
         self._cfg_path.write_text('{"advisor": "anthropic/claude-opus-4-8:high"}')
-        cfg = self.mod._load_advisor_config()
+        cfg = self.mod._load_role_config_source("advisor")[0]
         self.assertEqual(
             cfg,
             {"provider": "anthropic", "model": "claude-opus-4-8", "effort": "high"},
@@ -715,7 +689,7 @@ class TestLoadAdvisorConfig(unittest.TestCase):
         self._cfg_path.write_text(
             '{"advisor": ["anthropic/claude-fable-5:high", "anthropic/claude-opus-4-8"]}'
         )
-        cfg = self.mod._load_advisor_config()
+        cfg = self.mod._load_role_config_source("advisor")[0]
         self.assertEqual(
             cfg,
             [
@@ -726,15 +700,12 @@ class TestLoadAdvisorConfig(unittest.TestCase):
 
     def test_array_skips_malformed_elements(self):
         self._cfg_path.write_text('{"advisor": ["bad-no-slash", "anthropic/claude-opus-4-8", 42]}')
-        cfg = self.mod._load_advisor_config()
+        cfg = self.mod._load_role_config_source("advisor")[0]
         self.assertEqual(cfg, [{"provider": "anthropic", "model": "claude-opus-4-8"}])
 
     def test_array_all_malformed_falls_back_to_default(self):
         self._cfg_path.write_text('{"advisor": ["bad", "also-bad"]}')
-        cfg = self.mod._load_advisor_config()
-        self.assertIsInstance(cfg, list)
-        # Fell through to the bundled default chain (head = flagship).
-        self.assertEqual(cfg[0]["provider"], "anthropic")
+        self.assertEqual(self.mod._load_role_config_source("advisor")[0], [])
 
 
 class TestConfigReadFreshness(unittest.TestCase):
@@ -766,7 +737,7 @@ class TestConfigReadFreshness(unittest.TestCase):
         # Import with NO config dirs, exactly as the runtime does.
         fir_ext.config_dirs = []
         mod = _load_aside()
-        self.assertEqual(mod._advisor()[0]["model"], mod._DEFAULT_ADVISOR_SPEC.split("/")[1])
+        self.assertEqual(mod._advisor(), [])
         # Init handshake lands, user has a pin on disk.
         self._write({"advisor": "openai/gpt-pinned", "delegate": "openai/gpt-cheap"})
         fir_ext.config_dirs = [self._tmp.name]
@@ -1027,7 +998,7 @@ class TestDelegateRouting(unittest.TestCase):
 
 
 class TestLoadDelegateConfig(unittest.TestCase):
-    """Cover the default-vs-config matrix for _load_delegate_config."""
+    """Cover the default-vs-config matrix for the delegate key."""
 
     def setUp(self):
         import tempfile
@@ -1041,22 +1012,19 @@ class TestLoadDelegateConfig(unittest.TestCase):
         self._cfg_path = self.mod.Path(self._tmp.name) / "aside.json"
 
     def test_missing_file_returns_default(self):
-        cfg = self.mod._load_delegate_config()
-        self.assertIsNotNone(cfg)
-        self.assertEqual(cfg["provider"], "anthropic")
-        self.assertTrue(cfg["model"].startswith("claude-haiku-"))
+        self.assertEqual(self.mod._load_role_config_source("delegate")[0], [])
 
     def test_explicit_off_returns_none(self):
         self._cfg_path.write_text('{"delegate": "off"}')
-        self.assertIsNone(self.mod._load_delegate_config())
+        self.assertIsNone(self.mod._load_role_config_source("delegate")[0])
 
     def test_explicit_null_returns_none(self):
         self._cfg_path.write_text('{"delegate": null}')
-        self.assertIsNone(self.mod._load_delegate_config())
+        self.assertIsNone(self.mod._load_role_config_source("delegate")[0])
 
     def test_pinned_spec_returns_pinned(self):
         self._cfg_path.write_text('{"delegate": "openai/gpt-mini:low"}')
-        cfg = self.mod._load_delegate_config()
+        cfg = self.mod._load_role_config_source("delegate")[0]
         self.assertEqual(
             cfg,
             {"provider": "openai", "model": "gpt-mini", "effort": "low"},
@@ -1064,23 +1032,21 @@ class TestLoadDelegateConfig(unittest.TestCase):
 
     def test_malformed_spec_falls_back_to_default(self):
         self._cfg_path.write_text('{"delegate": "not-a-spec"}')
-        cfg = self.mod._load_delegate_config()
-        self.assertIsNotNone(cfg)
-        self.assertEqual(cfg["provider"], "anthropic")
+        self.assertEqual(self.mod._load_role_config_source("delegate")[0], [])
 
     def test_corrupt_json_falls_back_to_default(self):
         self._cfg_path.write_text("not json")
-        cfg = self.mod._load_delegate_config()
+        cfg = self.mod._load_role_config_source("delegate")[0]
         self.assertIsNotNone(cfg)
 
     def test_delegate_key_independent_of_advisor_key(self):
         # Disabling the advisor must not disable the delegate, and vice versa.
         self._cfg_path.write_text('{"advisor": "off"}')
-        self.assertIsNone(self.mod._load_advisor_config())
-        self.assertIsNotNone(self.mod._load_delegate_config())
+        self.assertIsNone(self.mod._load_role_config_source("advisor")[0])
+        self.assertIsNotNone(self.mod._load_role_config_source("delegate")[0])
         self._cfg_path.write_text('{"delegate": "off"}')
-        self.assertIsNotNone(self.mod._load_advisor_config())
-        self.assertIsNone(self.mod._load_delegate_config())
+        self.assertIsNotNone(self.mod._load_role_config_source("advisor")[0])
+        self.assertIsNone(self.mod._load_role_config_source("delegate")[0])
 
 
 class TestAsideDelegateCommand(unittest.TestCase):
@@ -1172,170 +1138,6 @@ class TestAsideDelegateCommand(unittest.TestCase):
             data,
             {"advisor": "off", "delegate": "anthropic/claude-haiku-4-5"},
         )
-
-
-class DefaultAdvisorFallbackIsSane(unittest.TestCase):
-    """Guards aside.py's _DEFAULT_ADVISOR_CHAIN — the LAST-RESORT fallback.
-
-    This replaces the old DefaultAdvisorTracksHighestAnthropicFlagship drift
-    test. The default advisor chain is now resolved at call time from
-    ctx.available_models() (see _dynamic_default_chain), so the hardcoded
-    constant is only used when the live registry is unknown — pinning it to
-    the registry's strongest flagship would force a manual bump for no
-    behavioural gain, i.e. a test that lies about what matters.
-
-    What still matters, and is asserted here: every element of the fallback
-    chain must parse, must be a rankable Anthropic flagship, must be ordered
-    strongest-first, and must actually exist in fir's bundled model registry
-    (a fallback pointing at a model fir has never heard of is dead weight).
-    """
-
-    _ASIDE_PY = os.path.join(_ext_dir, "aside.py")
-    _MODELS_GO = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "..",
-        "..",
-        "ai",
-        "testdata",
-        "registry_golden.txt",
-    )
-
-    def _registry_ids(self):
-        import re
-
-        with open(self._MODELS_GO, encoding="utf-8") as f:
-            models_src = f.read()
-        id_re = re.compile(r"^anthropic/(\S+) ", re.MULTILINE)
-        return set(id_re.findall(models_src))
-
-    def test_fallback_chain_is_ranked_registered_flagships(self):
-        mod = _load_aside()
-        registry = self._registry_ids()
-        ranks = []
-        for spec in mod._DEFAULT_ADVISOR_CHAIN:
-            parsed = mod._parse_advisor_spec(spec)
-            self.assertIsNotNone(parsed, f"unparsable fallback spec: {spec}")
-            self.assertEqual(parsed["provider"], "anthropic", spec)
-            rank = mod._rank_flagship(parsed["model"])
-            self.assertIsNotNone(rank, f"fallback spec is not a rankable flagship: {spec}")
-            self.assertIn(
-                parsed["model"],
-                registry,
-                f"fallback spec {spec} is not in fir's bundled model registry",
-            )
-            ranks.append(rank)
-        self.assertEqual(ranks, sorted(ranks, reverse=True), "fallback chain not strongest-first")
-
-    def test_default_advisor_spec_heads_the_chain(self):
-        mod = _load_aside()
-        self.assertEqual(mod._DEFAULT_ADVISOR_CHAIN[0], mod._DEFAULT_ADVISOR_SPEC)
-
-
-class DefaultDelegateFallbackIsSane(unittest.TestCase):
-    """Guards aside.py's _DEFAULT_DELEGATE_SPEC — the LAST-RESORT fallback.
-
-    Replaces DefaultDelegateTracksHighestAnthropicHaiku for the same reason as
-    the advisor drift test above: the live highest Haiku from
-    ctx.available_models() wins at runtime, so pinning the constant to the
-    registry head only forced manual bumps. It must still be a real,
-    registered, rankable Haiku.
-    """
-
-    _MODELS_GO = DefaultAdvisorFallbackIsSane._MODELS_GO
-
-    def test_fallback_delegate_is_a_registered_haiku(self):
-        import re
-
-        mod = _load_aside()
-        parsed = mod._parse_advisor_spec(mod._DEFAULT_DELEGATE_SPEC)
-        self.assertIsNotNone(parsed)
-        self.assertEqual(parsed["provider"], "anthropic")
-        self.assertIsNotNone(
-            mod._rank_haiku(parsed["model"]),
-            f"fallback delegate is not a rankable Haiku: {mod._DEFAULT_DELEGATE_SPEC}",
-        )
-        with open(self._MODELS_GO, encoding="utf-8") as f:
-            models_src = f.read()
-        id_re = re.compile(r"^anthropic/(\S+) ", re.MULTILINE)
-        self.assertIn(parsed["model"], set(id_re.findall(models_src)))
-
-
-class TestRankingHelpers(unittest.TestCase):
-    """Ranking helpers shared by runtime degrade + drift tests."""
-
-    def setUp(self):
-        self.mod = _load_aside()
-
-    def test_flagship_fable_beats_opus(self):
-        self.assertGreater(
-            self.mod._rank_flagship("claude-fable-5"),
-            self.mod._rank_flagship("claude-opus-4-9"),
-        )
-
-    def test_flagship_orders_by_version(self):
-        self.assertGreater(
-            self.mod._rank_flagship("claude-opus-4-8"),
-            self.mod._rank_flagship("claude-opus-4-7"),
-        )
-
-    def test_flagship_rejects_nonflagship(self):
-        self.assertIsNone(self.mod._rank_flagship("claude-haiku-4-5"))
-        self.assertIsNone(self.mod._rank_flagship("claude-sonnet-5"))
-        self.assertIsNone(self.mod._rank_flagship("claude-3-opus"))
-
-    def test_flagship_ranks_bare_major_only_id(self):
-        # Regression: _OPUS_RE once required a minor, so the live bare
-        # claude-opus-5 was unrankable and "strongest available" silently
-        # stayed on opus-4-8 — the exact drift this feature exists to fix.
-        self.assertIsNotNone(self.mod._rank_flagship("claude-opus-5"))
-        self.assertGreater(
-            self.mod._rank_flagship("claude-opus-5"),
-            self.mod._rank_flagship("claude-opus-4-8"),
-        )
-        self.assertEqual(
-            self.mod._best_anthropic_flagship(["claude-opus-4-8", "claude-opus-5"]),
-            "claude-opus-5",
-        )
-
-    def test_date_stamped_ranks_below_its_bare_alias(self):
-        self.assertGreater(
-            self.mod._rank_flagship("claude-opus-4-1"),
-            self.mod._rank_flagship("claude-opus-4-1-20250805"),
-        )
-        self.assertGreater(
-            self.mod._rank_haiku("claude-haiku-4-5"),
-            self.mod._rank_haiku("claude-haiku-4-5-20251001"),
-        )
-
-    def test_date_stamp_without_minor_parses_as_date(self):
-        # claude-opus-4-20250514: the minor group must NOT eat a prefix of the
-        # date stamp — lengths are disjoint (1-2 vs 8), so this is major=4,
-        # minor=0, dated.
-        self.assertEqual(self.mod._rank_flagship("claude-opus-4-20250514"), (0, 4, 0, 0))
-
-    def test_dated_only_haiku_is_still_rankable(self):
-        # Observed live: the sole available Haiku was the date-stamped id.
-        # Rejecting it disabled delegation entirely.
-        self.assertEqual(
-            self.mod._best_anthropic_haiku(["claude-haiku-4-5-20251001"]),
-            "claude-haiku-4-5-20251001",
-        )
-
-    def test_best_flagship_picks_highest(self):
-        ids = ["claude-haiku-4-5", "claude-opus-4-7", "claude-opus-4-8"]
-        self.assertEqual(self.mod._best_anthropic_flagship(ids), "claude-opus-4-8")
-
-    def test_best_flagship_prefers_fable(self):
-        ids = ["claude-opus-4-9", "claude-fable-5", "claude-haiku-4-5"]
-        self.assertEqual(self.mod._best_anthropic_flagship(ids), "claude-fable-5")
-
-    def test_best_flagship_none_when_absent(self):
-        self.assertIsNone(self.mod._best_anthropic_haiku(["claude-opus-4-8"]))
-        self.assertIsNone(self.mod._best_anthropic_flagship(["claude-haiku-4-5"]))
-
-    def test_best_haiku_picks_highest(self):
-        ids = ["claude-haiku-4-5", "claude-haiku-3-5"]
-        self.assertEqual(self.mod._best_anthropic_haiku(ids), "claude-haiku-4-5")
 
 
 class TestModelUnavailableSignature(unittest.TestCase):
@@ -1551,9 +1353,9 @@ class TestAvailabilityDegrade(unittest.TestCase):
     def test_fable_unavailable_degrades_to_highest_opus(self):
         mod = self._mod(advisor={"provider": "anthropic", "model": "claude-fable-5"})
         available = [
-            {"provider": "anthropic", "id": "claude-opus-4-7", "name": "Opus 4.7"},
-            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus 4.8"},
-            {"provider": "anthropic", "id": "claude-haiku-4-5", "name": "Haiku"},
+            {"provider": "anthropic", "id": "claude-opus-4-7", "name": "Opus 4.7", "swe_score": 80},
+            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus 4.8", "swe_score": 81},
+            {"provider": "anthropic", "id": "claude-haiku-4-5", "name": "Haiku", "swe_score": 60},
         ]
         ctx = self._ctx(available, side_query_result="opus reply")
         result = mod._run_aside([], "q", ctx, escalate=True)
@@ -1590,7 +1392,7 @@ class TestAvailabilityDegrade(unittest.TestCase):
         kwargs = ctx.side_query.call_args.kwargs
         self.assertEqual(kwargs["model"], "claude-fable-5")
 
-    def test_no_anthropic_flagship_disables_escalation(self):
+    def test_nothing_rankable_on_provider_disables_escalation(self):
         mod = self._mod(advisor={"provider": "anthropic", "model": "claude-fable-5"})
         # Only a Haiku available — no flagship to degrade to → advisor None.
         available = [{"provider": "anthropic", "id": "claude-haiku-4-5", "name": "Haiku"}]
@@ -1611,8 +1413,20 @@ class TestAvailabilityDegrade(unittest.TestCase):
     def test_delegate_degrades_to_highest_haiku(self):
         mod = self._mod(delegate={"provider": "anthropic", "model": "claude-haiku-9-9"})
         available = [
-            {"provider": "anthropic", "id": "claude-haiku-4-5", "name": "Haiku 4.5"},
-            {"provider": "anthropic", "id": "claude-haiku-3-5", "name": "Haiku 3.5"},
+            {
+                "provider": "anthropic",
+                "id": "claude-haiku-4-5",
+                "name": "Haiku 4.5",
+                "swe_score": 60,
+                "cost_output": 5,
+            },
+            {
+                "provider": "anthropic",
+                "id": "claude-opus-4-8",
+                "name": "Opus 4.8",
+                "swe_score": 80,
+                "cost_output": 25,
+            },
         ]
         ctx = self._ctx(available, side_query_result="cheap reply")
         result = mod._run_aside([], "q", ctx, delegate=True)
@@ -1630,7 +1444,9 @@ class TestAvailabilityDegrade(unittest.TestCase):
         mod = self._mod(
             advisor={"provider": "anthropic", "model": "claude-fable-5", "effort": "high"}
         )
-        available = [{"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus"}]
+        available = [
+            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus", "swe_score": 80}
+        ]
         ctx = self._ctx(available)
         mod._run_aside([], "q", ctx, escalate=True)
         self.assertEqual(ctx.side_query.call_args.kwargs["effort"], "high")
@@ -1880,8 +1696,8 @@ class TestSessionUnavailableMemo(unittest.TestCase):
     def test_degrade_role_excludes_memoized_model(self):
         mod = self._mod()
         available = [
-            {"provider": "anthropic", "id": "claude-fable-5", "name": "Fable"},
-            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus"},
+            {"provider": "anthropic", "id": "claude-fable-5", "name": "Fable", "swe_score": 90},
+            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus", "swe_score": 80},
         ]
         cfg = {"provider": "anthropic", "model": "claude-fable-5"}
         # Not memoized -> fable (in the live catalogue) used as-is.
@@ -1898,8 +1714,8 @@ class TestSessionUnavailableMemo(unittest.TestCase):
         # the 404 and memoizes. Call 2 then degrades to opus with no failed probe.
         mod = self._mod(advisor={"provider": "anthropic", "model": "claude-fable-5"})
         available = [
-            {"provider": "anthropic", "id": "claude-fable-5", "name": "Fable"},
-            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus"},
+            {"provider": "anthropic", "id": "claude-fable-5", "name": "Fable", "swe_score": 90},
+            {"provider": "anthropic", "id": "claude-opus-4-8", "name": "Opus", "swe_score": 80},
         ]
         calls = []
 
@@ -2339,14 +2155,6 @@ class TestChainWalk(unittest.TestCase):
         # Call 1: fable (404) then opus. Call 2: opus only — fable skipped,
         # not re-probed.
         self.assertEqual(calls, ["claude-fable-5", "claude-opus-4-8", "claude-opus-4-8"])
-
-    def test_default_chain_head_is_flagship_spec(self):
-        # The bundled default advisor chain leads with _DEFAULT_ADVISOR_SPEC.
-        mod = _load_aside()
-        chain = mod._parse_advisor_chain(mod._DEFAULT_ADVISOR_CHAIN)
-        self.assertGreaterEqual(len(chain), 2)
-        head_spec = mod._format_advisor_spec(chain[0])
-        self.assertEqual(head_spec, mod._DEFAULT_ADVISOR_SPEC)
 
     def test_delegate_chain_from_array_config(self):
         mod = self._mod(
@@ -3235,31 +3043,40 @@ class TestRedactedThinkingRouting(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDynamicDefaultChain(unittest.TestCase):
-    """The DEFAULT chain is resolved from the live model registry, so a new
-    flagship is picked up with zero code changes. Explicit aside.json values
-    still win."""
+def _m(provider, mid, swe=0.0, out=0.0, inp=0.0, name=None, **kw):
+    d = {
+        "provider": provider,
+        "id": mid,
+        "name": name or mid,
+        "swe_score": swe,
+        "cost_output": out,
+        "cost_input": inp,
+    }
+    d.update(kw)
+    return d
 
-    def _ctx(self, available, result="reply"):
+
+class TestDynamicDefaultChain(unittest.TestCase):
+    """The DEFAULT advisor/delegate is DERIVED from the executor's provider
+    and the live registry — no provider or model literal. Explicit aside.json
+    values still win."""
+
+    def _ctx(self, available, executor=("acme", "mid"), result="reply"):
         ctx = _blocking_ctx()
         ctx.side_query = mock.MagicMock(return_value=result)
         if available is None:
             del ctx.available_models
         else:
             ctx.available_models = mock.MagicMock(return_value=available)
+        if executor is None:
+            ctx.agent_info = mock.MagicMock(return_value={})
+        else:
+            ctx.agent_info = mock.MagicMock(
+                return_value={"model": {"provider": executor[0], "id": executor[1]}}
+            )
         return ctx
 
-    def _default_mod(self):
-        """Module whose advisor/delegate came from the bundled default."""
-        return self._mod_with_config(None)
-
     def _mod_with_config(self, cfg):
-        """Module whose advisor/delegate resolve from *cfg*.
-
-        The config is re-read on every access, so the patch must stay mounted
-        for the whole test rather than just long enough to warm a cache — it
-        is registered as a cleanup, not scoped to a ``with`` block.
-        """
         mod = _load_aside()
         mod._ADVISOR = mod._ADVISOR_UNSET
         mod._DELEGATE = mod._ADVISOR_UNSET
@@ -3268,172 +3085,190 @@ class TestDynamicDefaultChain(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return mod
 
-    def test_ranks_live_flagships_strongest_first(self):
+    def _default_mod(self):
+        return self._mod_with_config(None)
+
+    def test_module_has_no_provider_or_model_literals(self):
+        import inspect
+
+        src = inspect.getsource(_load_aside())
+        for literal in ('"anthropic"', "'anthropic'", "claude-", '"openai"', "gpt-"):
+            self.assertNotIn(literal, src)
+
+    def test_ranks_by_score_at_or_above_executor_on_executor_provider(self):
         mod = self._default_mod()
         available = [
-            {"provider": "anthropic", "id": "claude-opus-4-8"},
-            {"provider": "anthropic", "id": "claude-opus-5-0"},
-            {"provider": "anthropic", "id": "claude-fable-6"},
-            {"provider": "anthropic", "id": "claude-haiku-4-5"},
-            {"provider": "openai", "id": "gpt-9"},
+            _m("acme", "small", swe=50, out=1),
+            _m("acme", "mid", swe=70, out=10),
+            _m("acme", "big", swe=90, out=30),
+            _m("acme", "legacy-pricey", swe=60, out=75),
+            _m("acme", "bigger", swe=95, out=20),
+            _m("other", "huge", swe=99, out=50),
         ]
         chain = mod._dynamic_default_chain(self._ctx(available), "advisor")
+        self.assertEqual([c["model"] for c in chain], ["bigger", "big", "mid"])
+        self.assertTrue(all(c["provider"] == "acme" for c in chain))
+
+    def test_account_suffixed_executor_never_resolves_to_bare_provider(self):
+        # The bug: executor on base#account, advisor fell back to the bare
+        # base provider (stale credential) and failed with "no API key".
+        mod = self._default_mod()
+        available = [
+            _m("anthropic", "top", swe=99, out=50),
+            _m("anthropic", "cheap", swe=60, out=1),
+            _m("anthropic#acct", "top", swe=99, out=50),
+            _m("anthropic#acct", "exec", swe=80, out=25),
+            _m("anthropic#acct", "cheap", swe=60, out=1),
+        ]
+        ctx = self._ctx(available, executor=("anthropic#acct", "exec"), result="ok")
+        for role in ("advisor", "delegate"):
+            chain = mod._dynamic_default_chain(ctx, role)
+            self.assertTrue(chain)
+            self.assertEqual({c["provider"] for c in chain}, {"anthropic#acct"}, role)
+        result = mod._run_aside([], "q", ctx, escalate=True)
+        self.assertFalse(result["is_error"])
+        self.assertEqual(ctx.side_query.call_args.kwargs["provider"], "anthropic#acct")
+        self.assertEqual(ctx.side_query.call_args.kwargs["model"], "top")
+        mod._run_aside([], "q", ctx, delegate=True)
+        self.assertEqual(ctx.side_query.call_args.kwargs["provider"], "anthropic#acct")
+        self.assertEqual(ctx.side_query.call_args.kwargs["model"], "cheap")
+
+    def test_non_anthropic_executor_works(self):
+        mod = self._default_mod()
+        available = [
+            _m("openrouter", "a", swe=85, out=15),
+            _m("openrouter", "b", swe=75, out=8),
+            _m("openrouter", "c", swe=55, out=0.5),
+        ]
+        ctx = self._ctx(available, executor=("openrouter", "b"))
         self.assertEqual(
-            [c["model"] for c in chain],
-            ["claude-fable-6", "claude-opus-5-0", "claude-opus-4-8"],
+            [c["model"] for c in mod._dynamic_default_chain(ctx, "advisor")], ["a", "b"]
         )
+        self.assertEqual(
+            mod._dynamic_default_chain(ctx, "delegate"), [{"provider": "openrouter", "model": "c"}]
+        )
+
+    def test_unscored_executor_compares_on_price_only(self):
+        mod = self._default_mod()
+        available = [
+            _m("acme", "mid", out=10),  # executor: priced, unscored
+            _m("acme", "weak", swe=50, out=1),
+            _m("acme", "strong", swe=90, out=30),
+        ]
+        chain = mod._dynamic_default_chain(self._ctx(available), "advisor")
+        self.assertEqual([c["model"] for c in chain], ["strong", "mid"])
+
+    def test_unscored_pricier_sibling_is_not_dropped(self):
+        mod = self._default_mod()
+        available = [
+            _m("acme", "mid", swe=70, out=10),
+            _m("acme", "new-flagship", out=40),  # unscored, pricier
+        ]
+        chain = mod._dynamic_default_chain(self._ctx(available), "advisor")
+        self.assertIn("new-flagship", [c["model"] for c in chain])
+
+    def test_snapshot_sharing_a_name_is_deduped(self):
+        mod = self._default_mod()
+        available = [
+            _m("acme", "big-20250101", swe=90, out=30, name="Big"),
+            _m("acme", "big", swe=90, out=30, name="Big"),
+        ]
+        chain = mod._dynamic_default_chain(
+            self._ctx(available, executor=("acme", "big")), "advisor"
+        )
+        self.assertEqual([c["model"] for c in chain], ["big"])
 
     def test_chain_is_capped(self):
         mod = self._default_mod()
-        available = [{"provider": "anthropic", "id": f"claude-opus-{n}-0"} for n in range(1, 9)]
-        chain = mod._dynamic_default_chain(self._ctx(available), "advisor")
+        available = [_m("acme", f"m{i}", swe=60 + i, out=1) for i in range(8)]
+        chain = mod._dynamic_default_chain(self._ctx(available, executor=("acme", "m0")), "advisor")
         self.assertEqual(len(chain), mod._DYNAMIC_ADVISOR_CHAIN_LEN)
 
-    def test_date_stamped_duplicate_is_deduped_keeping_bare(self):
+    def test_nothing_rankable_advisor_is_the_executor(self):
         mod = self._default_mod()
-        available = [
-            {"provider": "anthropic", "id": "claude-opus-4-8-20250805"},
-            {"provider": "anthropic", "id": "claude-opus-4-8"},
-        ]
-        chain = mod._dynamic_default_chain(self._ctx(available), "advisor")
-        self.assertEqual([c["model"] for c in chain], ["claude-opus-4-8"])
-
-    def test_date_stamped_kept_when_it_is_the_only_spelling(self):
-        mod = self._default_mod()
-        available = [
-            {"provider": "anthropic", "id": "claude-opus-4-1-20250805"},
-            {"provider": "anthropic", "id": "claude-opus-4-8"},
-        ]
-        chain = mod._dynamic_default_chain(self._ctx(available), "advisor")
-        # Used VERBATIM — never normalised to a bare alias the API may reject.
+        available = [_m("acme", "mid"), _m("acme", "other")]
         self.assertEqual(
-            [c["model"] for c in chain], ["claude-opus-4-8", "claude-opus-4-1-20250805"]
+            mod._dynamic_default_chain(self._ctx(available), "advisor"),
+            [{"provider": "acme", "model": "mid"}],
         )
+        self.assertIsNone(mod._dynamic_default_chain(self._ctx(available), "delegate"))
 
-    def test_delegate_resolves_dated_haiku_when_only_spelling(self):
+    def test_delegate_strictly_cheaper_and_benchmarked(self):
         mod = self._default_mod()
         available = [
-            {"provider": "anthropic", "id": "claude-haiku-4-5-20251001"},
-            {"provider": "anthropic", "id": "claude-opus-5"},
+            _m("acme", "mid", swe=70, out=10),
+            _m("acme", "junk", out=0.01),  # unscored — never picked
+            _m("acme", "cheap", swe=55, out=2),
+            _m("acme", "cheaper", swe=50, out=1),
         ]
-        chain = mod._dynamic_default_chain(self._ctx(available), "delegate")
-        self.assertEqual([c["model"] for c in chain], ["claude-haiku-4-5-20251001"])
-
-    def test_real_live_host_model_set(self):
-        # Verbatim available_models() from a live host on 2026-08-11 — the set
-        # that exposed both ranking bugs (bare claude-opus-5 dropped; only the
-        # dated Haiku live, so the delegate resolved to None).
-        mod = self._default_mod()
-        available = [
-            {"provider": "anthropic", "id": i}
-            for i in (
-                "claude-fable-5",
-                "claude-haiku-4-5-20251001",
-                "claude-opus-4-5-20251101",
-                "claude-opus-4-6",
-                "claude-opus-4-7",
-                "claude-opus-4-8",
-                "claude-opus-5",
-                "claude-sonnet-4-5-20250929",
-                "claude-sonnet-4-6",
-                "claude-sonnet-5",
-            )
-        ]
-        ctx = self._ctx(available)
         self.assertEqual(
-            [c["model"] for c in mod._dynamic_default_chain(ctx, "advisor")],
-            ["claude-fable-5", "claude-opus-5", "claude-opus-4-8"],
+            mod._dynamic_default_chain(self._ctx(available), "delegate"),
+            [{"provider": "acme", "model": "cheaper"}],
         )
-        self.assertEqual(
-            [c["model"] for c in mod._dynamic_default_chain(ctx, "delegate")],
-            ["claude-haiku-4-5-20251001"],
-        )
+        # Executor already the cheapest → no delegate.
+        ctx = self._ctx(available, executor=("acme", "cheaper"))
+        self.assertIsNone(mod._dynamic_default_chain(ctx, "delegate"))
 
-    def test_delegate_resolves_highest_live_haiku(self):
+    def test_unpriced_executor_disables_derived_delegate(self):
         mod = self._default_mod()
-        available = [
-            {"provider": "anthropic", "id": "claude-haiku-4-5"},
-            {"provider": "anthropic", "id": "claude-haiku-5-1"},
-            {"provider": "anthropic", "id": "claude-opus-5-0"},
-        ]
-        chain = mod._dynamic_default_chain(self._ctx(available), "delegate")
-        self.assertEqual([c["model"] for c in chain], ["claude-haiku-5-1"])
+        available = [_m("acme", "mid", swe=70), _m("acme", "cheap", swe=50, out=1)]
+        self.assertIsNone(mod._dynamic_default_chain(self._ctx(available), "delegate"))
 
-    def test_degrades_to_static_chain_when_registry_empty(self):
+    def test_unknown_executor_or_registry_yields_none(self):
         mod = self._default_mod()
-        self.assertIsNone(mod._dynamic_default_chain(self._ctx([]), "advisor"))
-        self.assertIsNone(mod._dynamic_default_chain(self._ctx([]), "delegate"))
-
-    def test_degrades_to_static_chain_when_no_anthropic_entries(self):
-        mod = self._default_mod()
-        available = [{"provider": "openai", "id": "gpt-9"}]
-        self.assertIsNone(mod._dynamic_default_chain(self._ctx(available), "advisor"))
-
-    def test_degrades_to_static_chain_when_registry_raises(self):
-        mod = self._default_mod()
+        self.assertIsNone(mod._dynamic_default_chain(self._ctx([], executor=None), "advisor"))
         ctx = _blocking_ctx()
-        ctx.available_models = mock.MagicMock(side_effect=RuntimeError("bridge down"))
+        ctx.agent_info = mock.MagicMock(side_effect=RuntimeError("bridge down"))
         self.assertIsNone(mod._dynamic_default_chain(ctx, "advisor"))
 
-    def test_old_host_without_verb_uses_static_chain(self):
+    def test_old_host_without_verb_falls_back_to_executor(self):
         mod = self._default_mod()
         ctx = self._ctx(None)
-        self.assertIsNone(mod._dynamic_default_chain(ctx, "advisor"))
         self.assertEqual(
-            [c["model"] for c in mod._resolve_advisor_chain(ctx)],
-            ["claude-fable-5", "claude-opus-4-8", "claude-opus-4-7"],
+            mod._dynamic_default_chain(ctx, "advisor"), [{"provider": "acme", "model": "mid"}]
         )
 
-    def test_default_routes_to_live_flagship_not_stale_constant(self):
-        # The bug this fixes: hosts run claude-opus-5 while the baked chain
-        # tail is opus-4-8 — escalation must NOT route below the live head.
+    def test_executor_change_mid_session_is_picked_up(self):
         mod = self._default_mod()
         available = [
-            {"provider": "anthropic", "id": "claude-opus-5-0"},
-            {"provider": "anthropic", "id": "claude-opus-4-8"},
-        ]
-        ctx = self._ctx(available, result="opus5 answered")
-        result = mod._run_aside([], "q", ctx, escalate=True)
-        self.assertFalse(result["is_error"])
-        self.assertEqual(ctx.side_query.call_args.kwargs["model"], "claude-opus-5-0")
-        self.assertTrue(
-            result["content"][0]["text"].startswith("[advisor: anthropic/claude-opus-5-0]"),
-            result["content"][0]["text"],
-        )
-
-    def test_explicit_config_wins_over_dynamic(self):
-        mod = self._mod_with_config({"advisor": "anthropic/claude-opus-4-7"})
-        available = [
-            {"provider": "anthropic", "id": "claude-opus-5-0"},
-            {"provider": "anthropic", "id": "claude-opus-4-7"},
+            _m("acme", "mid", swe=70, out=10),
+            _m("acme", "big", swe=90, out=30),
+            _m("beta", "x", swe=80, out=10),
+            _m("beta", "y", swe=95, out=40),
         ]
         ctx = self._ctx(available)
-        self.assertEqual([c["model"] for c in mod._resolve_advisor_chain(ctx)], ["claude-opus-4-7"])
+        self.assertEqual(mod._resolve_advisor_chain(ctx)[0]["provider"], "acme")
+        ctx.agent_info.return_value = {"model": {"provider": "beta", "id": "x"}}
+        self.assertEqual(mod._resolve_advisor_chain(ctx)[0], {"provider": "beta", "model": "y"})
+
+    def test_explicit_config_wins_over_dynamic(self):
+        mod = self._mod_with_config({"advisor": "anthropic/pinned"})
+        available = [_m("acme", "big", swe=90, out=30), _m("anthropic", "pinned", swe=10)]
+        self.assertEqual(
+            mod._resolve_advisor_chain(self._ctx(available)),
+            [{"provider": "anthropic", "model": "pinned"}],
+        )
 
     def test_explicit_off_still_disables_the_role(self):
         mod = self._mod_with_config({"advisor": "off", "delegate": "none"})
         self.assertIsNone(mod._advisor())
         self.assertIsNone(mod._delegate())
-        available = [{"provider": "anthropic", "id": "claude-opus-5-0"}]
-        ctx = self._ctx(available, result="executor answered")
+        ctx = self._ctx([_m("acme", "big", swe=90)], result="executor answered")
         result = mod._run_aside([], "q", ctx, escalate=True)
         self.assertFalse(result["is_error"])
-        # No advisor → executor model, no dynamic substitution.
         self.assertIsNone(ctx.side_query.call_args.kwargs["model"])
 
     def test_explicit_chain_wins_over_dynamic(self):
-        mod = self._mod_with_config(
-            {"advisor": ["anthropic/claude-opus-4-7", "anthropic/claude-opus-4-8"]}
-        )
-        available = [
-            {"provider": "anthropic", "id": "claude-opus-5-0"},
-            {"provider": "anthropic", "id": "claude-opus-4-7"},
-            {"provider": "anthropic", "id": "claude-opus-4-8"},
-        ]
+        mod = self._mod_with_config({"advisor": ["acme/a", "acme/b"]})
+        available = [_m("acme", "big", swe=99), _m("acme", "a", swe=1), _m("acme", "b", swe=2)]
         self.assertEqual(
-            [c["model"] for c in mod._resolve_advisor_chain(self._ctx(available))],
-            ["claude-opus-4-7", "claude-opus-4-8"],
+            [c["model"] for c in mod._resolve_advisor_chain(self._ctx(available))], ["a", "b"]
         )
+
+    def test_status_command_renders_derived_default(self):
+        mod = self._default_mod()
+        msg = mod.cmd_aside_advisor([], self._ctx([]))["message"]
+        self.assertIn("auto (derived from the executor's provider)", msg)
 
 
 # ---------------------------------------------------------------------------
@@ -4053,7 +3888,7 @@ class TestDowngradedReasoningOffRetry(unittest.TestCase):
         self.assertTrue(result["is_error"])
         text = result["content"][0]["text"]
         self.assertIn("always-on adaptive thinking", text)
-        self.assertIn("non-adaptive model", text)
+        self.assertIn("non-adaptive reasoning model", text)
         # And it must NOT claim a reasoning-off retry happened.
         self.assertNotIn("really did run with reasoning disabled", text)
         # Both candidates plus the executor fallback were tried.
@@ -4556,25 +4391,18 @@ class TestStrongFallback(_ModeBase):
         self.assertEqual(log[-1]["mode"], "self")
         self.assertIn("disabled", log[-1]["fallback"])
 
-    def test_unset_strong_uses_default_strong_advisor(self):
-        # Missing strong_advisor key → bundled default chain (Fable first),
+    def test_unset_strong_uses_derived_default(self):
+        # Missing strong_advisor key → the derived default (empty chain,
+        # from_default=True) that runtime fills from the executor's provider,
         # NOT a fallback to self.
         mod = _load_aside()
-        mod._dynamic_default_chain = lambda ctx, role: None
+        with mock.patch.object(mod, "_read_existing_config", return_value={}):
+            self.assertEqual(mod._strong_source_with_default(), ([], True))
+        mod._dynamic_default_chain = lambda ctx, role: [{"provider": "p#acct", "model": "big"}]
         mod._resolve_role_chain = lambda ctx, cfg, role: mod._normalise_chain(cfg)
         with mock.patch.object(mod, "_read_existing_config", return_value={}):
             chain = mod._resolve_strong_chain(self.ctx)
-        self.assertEqual(chain[0]["model"], "claude-fable-5")
-        default = (mod._parse_advisor_chain(mod._DEFAULT_ADVISOR_CHAIN), True)
-        with mock.patch.object(
-            self.mod, "_strong_source_with_default", side_effect=lambda: default
-        ):
-            self.mod._dynamic_default_chain = lambda ctx, role: None
-            self.add("u1", "user", "task")
-            res = self.escalate("q", mode="strong")
-        self.assertIn("messages", self.calls[0])
-        self.assertEqual(self.calls[0]["model"], "claude-fable-5")
-        self.assertIn("[advisor mode: strong", res["content"][0]["text"])
+        self.assertEqual(chain, [{"provider": "p#acct", "model": "big"}])
 
     def test_description_does_not_tell_agents_to_configure_strong(self):
         self.assertNotIn("strong_advisor", self.mod._aside_tool_description())
@@ -4599,7 +4427,7 @@ class TestStrongFallback(_ModeBase):
                 mod._strong_source(), {"provider": "anthropic", "model": "claude-fable-5"}
             )
         with mock.patch.object(mod, "_read_existing_config", return_value={}):
-            self.assertEqual(mod._strong_source()[0]["model"], "claude-fable-5")
+            self.assertEqual(mod._strong_source(), [])
         with mock.patch.object(
             mod, "_read_existing_config", return_value={"strong_advisor": "off"}
         ):
@@ -4607,7 +4435,7 @@ class TestStrongFallback(_ModeBase):
         with mock.patch.object(
             mod, "_read_existing_config", return_value={"strong_advisor": "bad"}
         ):
-            self.assertEqual(mod._strong_source()[0]["model"], "claude-fable-5")
+            self.assertEqual(mod._strong_source(), [])
 
     def test_schema_exposes_mode_params(self):
         props = self.mod._aside_tool_parameters()["properties"]
@@ -4739,59 +4567,32 @@ class TestThinkingOffFallback(unittest.TestCase):
     def setUp(self):
         self.mod = _load_aside()
 
-    def _chain(self, available):
+    def _chain(self, available, executor=("acme", "exec")):
         ctx = _blocking_ctx()
         ctx.available_models = mock.MagicMock(return_value=available)
+        ctx.agent_info = mock.MagicMock(
+            return_value={"model": {"provider": executor[0], "id": executor[1]}}
+        )
         return self.mod._dynamic_default_chain(ctx, "advisor")
 
-    def test_appends_non_adaptive_candidate(self):
+    def test_appends_strongest_non_adaptive_candidate(self):
         chain = self._chain(
             [
-                {
-                    "provider": "anthropic",
-                    "id": "claude-fable-5",
-                    "reasoning": True,
-                    "adaptive_thinking": True,
-                },
-                {
-                    "provider": "anthropic",
-                    "id": "claude-opus-5",
-                    "reasoning": True,
-                    "adaptive_thinking": True,
-                },
-                {"provider": "anthropic", "id": "claude-sonnet-4-5", "reasoning": True},
-                {"provider": "anthropic", "id": "claude-sonnet-4-6", "reasoning": True},
-                {"provider": "anthropic", "id": "claude-haiku-4-5", "reasoning": True},
+                _m("acme", "top", swe=95, reasoning=True, adaptive_thinking=True),
+                _m("acme", "exec", swe=90, reasoning=True, adaptive_thinking=True),
+                _m("acme", "na-low", swe=70, reasoning=True),
+                _m("acme", "na-high", swe=80, reasoning=True),
+                _m("other", "na-best", swe=99, reasoning=True),
             ]
         )
-        self.assertEqual(
-            chain[-1], {"provider": "anthropic", "model": "claude-sonnet-4-6", "effort": "off"}
-        )
-        self.assertEqual([c["model"] for c in chain[:2]], ["claude-fable-5", "claude-opus-5"])
-
-    def test_prefers_non_adaptive_flagship_beyond_chain_len(self):
-        avail = [
-            {
-                "provider": "anthropic",
-                "id": f"claude-opus-5-{i}",
-                "reasoning": True,
-                "adaptive_thinking": True,
-            }
-            for i in range(3)
-        ] + [
-            {"provider": "anthropic", "id": "claude-opus-4-1", "reasoning": True},
-            {"provider": "anthropic", "id": "claude-sonnet-4-6", "reasoning": True},
-        ]
-        self.assertEqual(self._chain(avail)[-1]["model"], "claude-opus-4-1")
+        self.assertEqual([c["model"] for c in chain[:2]], ["top", "exec"])
+        self.assertEqual(chain[-1], {"provider": "acme", "model": "na-high", "effort": "off"})
 
     def test_no_append_without_flags_or_when_already_disablable(self):
-        bare = [
-            {"provider": "anthropic", "id": "claude-opus-5"},
-            {"provider": "anthropic", "id": "claude-sonnet-4-6"},
-        ]
-        self.assertEqual([c["model"] for c in self._chain(bare)], ["claude-opus-5"])
-        ok = [{"provider": "anthropic", "id": "claude-opus-4-8", "reasoning": True}]
-        self.assertEqual(self._chain(ok), [{"provider": "anthropic", "model": "claude-opus-4-8"}])
+        bare = [_m("acme", "exec", swe=90), _m("acme", "low", swe=50)]
+        self.assertEqual([c["model"] for c in self._chain(bare)], ["exec"])
+        ok = [_m("acme", "exec", swe=90, reasoning=True), _m("acme", "low", swe=50, reasoning=True)]
+        self.assertEqual(self._chain(ok), [{"provider": "acme", "model": "exec"}])
 
 
 if __name__ == "__main__":

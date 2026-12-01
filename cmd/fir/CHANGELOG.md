@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- aside: escalation on an account-suffixed provider (`<provider>#<account>`) no longer falls back to the bare provider's stale credential.
+
+### Changed
+
+- aside: the default advisor/delegate no longer hardcode provider or model ids; they are derived per call from the executor's exact provider — advisor = live models at least as strong as the executor (by `swe_score`, else price), delegate = cheapest benchmarked model cheaper than the executor. No cross-provider default; pin one in `aside.json` if wanted.
+
+### Added
+
+- `available_models` bridge verb now returns `cost_input`, `cost_output` and `swe_score` so extensions can rank models provider-agnostically.
+
 ## [1.73.0] - 2026-11-30
 
 ### Added

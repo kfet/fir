@@ -571,8 +571,8 @@ API key configured.
 Return the models the session currently considers live and authed — the
 model registry's `GetAvailable()` set (only models confirmed live by the
 provider's model list and backed by configured auth). Extensions use this to
-adapt routing to runtime availability (e.g. the `aside` advisor degrades to
-the highest available flagship when its configured default has gone away).
+adapt routing to runtime availability (e.g. the `aside` advisor ranks the executor provider's models by strength
+and price instead of hardcoding model ids).
 
 ```json
 {"jsonrpc":"2.0","id":1010,"method":"available_models","params":{}}
@@ -581,8 +581,12 @@ the highest available flagship when its configured default has gone away).
 Response:
 
 ```json
-{"models":[{"provider":"anthropic","id":"claude-opus-4-8","name":"Claude Opus 4.8","reasoning":true,"adaptive_thinking":true}]}
+{"models":[{"provider":"anthropic","id":"claude-opus-4-8","name":"Claude Opus 4.8","reasoning":true,"adaptive_thinking":true,"cost_input":5,"cost_output":25,"swe_score":80.9}]}
 ```
+
+`cost_input` / `cost_output` are USD per million tokens and `swe_score` the
+best known SWE-bench Verified score (0–100); all three are always present and
+`0` means unknown.
 
 `reasoning` marks a model that thinks at all; `adaptive_thinking` marks one
 whose thinking is **always on** — such a model cannot honour `effort:"off"`

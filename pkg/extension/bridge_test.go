@@ -1525,8 +1525,9 @@ func TestBridge_AvailableModels_CarriesThinkingFlags(t *testing.T) {
 	b, extCodec := pipePair(&InitResult{})
 	api := newMockAPI()
 	api.availableModels = []*ai.Model{
-		{Provider: "anthropic", ID: "adaptive", Name: "Adaptive", Reasoning: true, AdaptiveThinking: true},
-		{Provider: "anthropic", ID: "plain", Name: "Plain", Reasoning: true},
+		{Provider: "p#acct", ID: "adaptive", Name: "Adaptive", Reasoning: true, AdaptiveThinking: true,
+			Cost: ai.ModelCost{Input: 5, Output: 25}, SWEScore: 80.9},
+		{Provider: "p#acct", ID: "plain", Name: "Plain", Reasoning: true},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1558,6 +1559,13 @@ func TestBridge_AvailableModels_CarriesThinkingFlags(t *testing.T) {
 	}
 	if got.Models[1].AdaptiveThinking {
 		t.Errorf("plain model must not be adaptive: %+v", got.Models[1])
+	}
+	m := got.Models[0]
+	if m.Provider != "p#acct" || m.CostInput != 5 || m.CostOutput != 25 || m.SWEScore != 80.9 {
+		t.Errorf("ranking signals lost: %+v", m)
+	}
+	if !strings.Contains(string(*resp.Result), `"swe_score":0`) {
+		t.Errorf("unknown signals must still be emitted as 0: %s", *resp.Result)
 	}
 }
 

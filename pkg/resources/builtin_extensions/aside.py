@@ -31,12 +31,14 @@ to the advisor instead of the executor's own model — the "advisor
 strategy" pattern: a small, fast executor that escalates hard decisions
 to a stronger advisor without entering history.
 
-By default fir's bundled top-tier Anthropic flagship is used as the advisor,
-so the feature works out of the box with zero config (Anthropic auth
-required).  Override or disable it with one line:
+By default the advisor is DERIVED, never hardcoded: the strongest live
+models on the executor's own provider (exact provider id, ``#account``
+suffix included), ranked by the registry's ``swe_score`` then price, at least
+as strong as the executor.  Works out of the box with zero config.  Override
+or disable it with one line:
 
-    /aside-advisor anthropic/claude-opus-4-x          # pin a model
-    /aside-advisor anthropic/claude-opus-4-x:high     # with effort
+    /aside-advisor <provider>/<model-id>              # pin a model
+    /aside-advisor <provider>/<model-id>:high         # with effort
     /aside-advisor                                    # show current
     /aside-advisor off                                # disable escalation
 
@@ -54,19 +56,18 @@ Advisor / delegate as a fallback CHAIN
 --------------------------------------
 
 The advisor (and delegate) is an ORDERED FALLBACK CHAIN, not a single model.
-The bundled default advisor chain is
-``anthropic/claude-fable-5 -> claude-opus-4-8 -> claude-opus-4-7`` (Fable is
-kept first: it looks live in ``/v1/models`` even while it is unavailable, so
-we try it and let the failure advance the chain).  ``aside.json`` accepts a
-JSON array to express a custom chain, alongside the back-compat single string:
+The derived default advisor chain is the top three live models on the
+executor's provider, strongest first (a model may look live yet fail, so the
+failure advances the chain).  ``aside.json`` accepts a JSON array to express a
+custom chain, alongside the back-compat single string:
 
-    {"advisor": ["anthropic/claude-fable-5:high", "anthropic/claude-opus-4-8"]}
-    {"advisor": "anthropic/claude-opus-4-8:high"}     # single (back-compat)
+    {"advisor": ["<provider>/<strongest>:high", "<provider>/<next>"]}
+    {"advisor": "<provider>/<model-id>:high"}         # single (back-compat)
     {"advisor": "off"}                                # disabled
 
 Resolution walks the chain in order.  Each candidate passes through the
 availability/breaker filter (skip models cooling off after a failure,
-degrade a pruned model to a live sibling of its tier).  A candidate that
+degrade a pruned model to the strongest live model on its provider).  A candidate that
 cannot answer opens its breaker and advances; a candidate that fails for a reason
 unrelated to its own health stops the walk; either way the query terminates
 on the executor / current-session model, so escalation is NEVER a hard
@@ -77,16 +78,15 @@ do anything with the same oversized prompt or the same cancelled context.
 ``/aside-advisor`` and ``/aside-delegate`` set a single pinned model; edit
 ``aside.json`` directly to configure a chain array.
 
-Thinking-off fallback: Fable/Opus 5 reason ADAPTIVELY — their thinking is
+Thinking-off fallback: some models reason ADAPTIVELY — their thinking is
 always on and ``effort="off"`` is downgraded to minimal effort — so a
 redacted-reasoning-only reply (a thinking block with an empty trace, no text)
-cannot be retried with thinking really off on them.  The dynamic default chain
-therefore appends one non-adaptive reasoning model (strongest Opus/Fable,
-else Sonnet) at effort ``off`` when the live registry has one.  In an explicit
+cannot be retried with thinking really off on them.  The derived default chain
+therefore appends the strongest non-adaptive reasoning model on the same
+provider at effort ``off`` when the live registry has one.  In an explicit
 chain, add it yourself as the last entry:
 
-    {"advisor": ["anthropic/claude-fable-5:high", "anthropic/claude-opus-5",
-                 "anthropic/claude-sonnet-4-5:off"]}
+    {"advisor": ["<provider>/<strongest>:high", "<provider>/<non-adaptive>:off"]}
 
 No-tool contract: escalation and delegation requests carry NO tool schemas,
 and the question is suffixed "Answer in text. You cannot call tools."  A reply
@@ -108,8 +108,8 @@ Escalation has a ``mode`` (``auto`` | ``self`` | ``strong``, default auto):
   * ``self`` — the advisor chain answers on the FULL session; the question
     is wrapped in a short advisor role (``_SELF_ROLE``) and a 120-word cap.
   * ``strong`` — the model configured under ``"strong_advisor"`` in
-    aside.json (e.g. ``"anthropic/claude-fable-5:high"``; a chain array also
-    works; default: the strongest available advisor chain) answers on a BRIEF the tool composes from the session file: the
+    aside.json (e.g. ``"<provider>/<model-id>:high"``; a chain array also
+    works; default: the derived advisor chain) answers on a BRIEF the tool composes from the session file: the
     original user task, the last N turns, the turns named in ``refs`` (turn
     ids or exact quotes), then the question. No full context. The host's
     system prompt still leads the call (side_query ``messages`` replaces only
@@ -121,7 +121,7 @@ Escalation has a ``mode`` (``auto`` | ``self`` | ``strong``, default auto):
 The strong advisor keeps one append-only thread per (session, model) in
 session data; later consults append only a delta, so the prefix stays
 byte-identical for the 1h side-query cache. Unset ``strong_advisor`` uses
-the default advisor chain (live strongest-first, Fable first when offline);
+the derived default advisor chain;
 only an explicit ``"off"`` — or no available model — makes strong fall back
 to self with a note. Every choice is logged to session data
 (``aside.advisor.log``) and the ``aside/advisor-mode`` card.
@@ -135,11 +135,12 @@ synthesis, log summarisation, data extraction) can be routed *down* to a
 fast/cheap model via the ``delegate: bool`` parameter.  Configured the
 same way, under the ``"delegate"`` key in aside.json:
 
-    /aside-delegate anthropic/claude-haiku-4-5        # pin a model
+    /aside-delegate <provider>/<model-id>             # pin a model
     /aside-delegate                                   # show current
     /aside-delegate off                               # disable delegation
 
-The default delegate is fir's cheapest current Anthropic tier.  Setting
+The default delegate is derived the same way: the cheapest benchmarked live
+model on the executor's provider that is strictly cheaper than the executor.  Setting
 both ``escalate`` and ``delegate`` on one call is a validation error.
 
 Agentic delegate mode
@@ -166,6 +167,7 @@ in every request and survives compaction. There is no separate skill.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import re
 import time
@@ -183,35 +185,12 @@ if TYPE_CHECKING:
 
 _CONFIG_FILENAME = "aside.json"
 
-# Default advisor chain — LAST-RESORT FALLBACK ONLY.
-#
-# At runtime the default chain is resolved dynamically from
-# ctx.available_models() (see _dynamic_default_chain), ranked strongest-first,
-# so a new flagship is picked up with zero code changes. These constants are
-# used only when that live set is empty, errors, or has no rankable Anthropic
-# entries — and when an explicit aside.json value is absent.
-#
-# Fable is kept FIRST by explicit decision: it is NOT flagged unavailable in
-# /v1/models — it looks identical to a live model, and only a runtime failure
-# reveals it is down. So we try it and let that failure advance the chain to
-# the next candidate. Note the runtime failure often carries NO provider error
-# text at all — see _is_provider_error_without_message, which is what makes
-# this chain actually degrade instead of dead-ending on the head.
-# The tail Opus versions are concrete fallbacks the chain walk advances to
-# when Fable (and higher Opuses) fail at runtime.
-_DEFAULT_ADVISOR_SPEC = "anthropic/claude-fable-5"
-_DEFAULT_ADVISOR_CHAIN = [
-    _DEFAULT_ADVISOR_SPEC,
-    "anthropic/claude-opus-4-8",
-    "anthropic/claude-opus-4-7",
-]
+# No provider or model is hardcoded. A role missing from aside.json resolves
+# to the DERIVED default: an empty chain flagged ``from_default`` that
+# _dynamic_default_chain fills per call from the executor's own provider and
+# the live registry (see "Runtime availability adaptation" below).
 
-# Default delegate — LAST-RESORT FALLBACK ONLY, same as above: the live
-# highest Haiku from ctx.available_models() wins when it is resolvable.
-_DEFAULT_DELEGATE_SPEC = "anthropic/claude-haiku-4-5"
-
-# How many candidates the dynamically-resolved advisor chain carries. Matches
-# the static chain length: enough redundancy to survive a couple of dead or
+# How many candidates the dynamically-resolved advisor chain carries: enough redundancy to survive a couple of dead or
 # empty-responding models, bounded worst-case walk before executor fallback.
 _DYNAMIC_ADVISOR_CHAIN_LEN = 3
 
@@ -244,15 +223,8 @@ def _parse_advisor_chain(specs: list[str]) -> list[dict[str, str]]:
     return out
 
 
-def _load_role_config(
-    key: str, default: str | list[str]
-) -> dict[str, str] | list[dict[str, str]] | None:
-    """Back-compat wrapper around :func:`_load_role_config_source`."""
-    return _load_role_config_source(key, default)[0]
-
-
 def _load_role_config_source(
-    key: str, default: str | list[str]
+    key: str,
 ) -> tuple[dict[str, str] | list[dict[str, str]] | None, bool]:
     """Read a model-role config (advisor or delegate) from aside.json.
 
@@ -264,12 +236,12 @@ def _load_role_config_source(
       * an array of such strings → an ordered fallback CHAIN, returned as a
         list of dicts (malformed elements skipped; an all-malformed / empty
         array falls through to the default).
-      * missing / unparsable file → the bundled default (which may itself be a
-        chain, e.g. the advisor default).
+      * missing / unparsable file → the DERIVED default: an empty chain
+        ``[]`` that runtime resolution fills from the executor's provider.
 
     Returns ``(value, from_default)`` where value is a dict (single spec), a
     non-empty list of dicts (chain), or ``None`` (disabled), and
-    ``from_default`` is True when the bundled default was used — the signal
+    ``from_default`` is True when the derived default was used — the signal
     that runtime dynamic resolution may replace it. An explicit config value
     (including an explicit opt-out) always reports False.
     """
@@ -292,20 +264,7 @@ def _load_role_config_source(
                 return chain, False
             # All elements malformed — fall through to default.
 
-    if isinstance(default, list):
-        chain = _parse_advisor_chain(default)
-        return (chain, True) if chain else (None, True)
-    return _parse_advisor_spec(default), True
-
-
-def _load_advisor_config() -> dict[str, str] | list[dict[str, str]] | None:
-    """Advisor model config — defaults to the bundled flagship-first chain."""
-    return _load_role_config("advisor", _DEFAULT_ADVISOR_CHAIN)
-
-
-def _load_delegate_config() -> dict[str, str] | list[dict[str, str]] | None:
-    """Delegate model config — defaults to the cheapest bundled Anthropic tier."""
-    return _load_role_config("delegate", _DEFAULT_DELEGATE_SPEC)
+    return [], True
 
 
 def _parse_advisor_spec(spec: str) -> dict[str, str] | None:
@@ -343,6 +302,8 @@ def _format_role_config(cfg: dict[str, str] | list[dict[str, str]]) -> str:
     A chain is rendered as ``a -> b -> c`` using the same per-spec form.
     """
     if isinstance(cfg, list):
+        if not cfg:
+            return "auto (derived from the executor's provider)"
         return " -> ".join(_format_advisor_spec(c) for c in cfg)
     return _format_advisor_spec(cfg)
 
@@ -357,7 +318,7 @@ def _format_role_config(cfg: dict[str, str] | list[dict[str, str]]) -> str:
 # live view. Tests (and only tests) inject by assigning _ADVISOR / _DELEGATE
 # directly; a non-UNSET value short-circuits the read.
 #
-# Only a value that came from the bundled static default is eligible for
+# Only a value that came from the derived default is eligible for
 # runtime dynamic resolution against ctx.available_models() — an explicit
 # aside.json value always wins. That is carried by the ``from_default``
 # boolean the loader already returns (see _load_role_config_source), reported
@@ -371,17 +332,17 @@ _DELEGATE: Any = _ADVISOR_UNSET
 
 
 def _advisor_source() -> tuple[dict[str, str] | list[dict[str, str]] | None, bool]:
-    """Advisor config plus whether it came from the bundled default."""
+    """Advisor config plus whether it is the derived default."""
     if _ADVISOR is not _ADVISOR_UNSET:
         return _ADVISOR, False
-    return _load_role_config_source("advisor", _DEFAULT_ADVISOR_CHAIN)
+    return _load_role_config_source("advisor")
 
 
 def _delegate_source() -> tuple[dict[str, str] | list[dict[str, str]] | None, bool]:
-    """Delegate config plus whether it came from the bundled default."""
+    """Delegate config plus whether it is the derived default."""
     if _DELEGATE is not _ADVISOR_UNSET:
         return _DELEGATE, False
-    return _load_role_config_source("delegate", _DEFAULT_DELEGATE_SPEC)
+    return _load_role_config_source("delegate")
 
 
 def _advisor() -> dict[str, str] | list[dict[str, str]] | None:
@@ -396,83 +357,141 @@ def _delegate() -> dict[str, str] | list[dict[str, str]] | None:
 # Runtime availability adaptation (Layer A) + ranking helpers
 # ---------------------------------------------------------------------------
 #
-# The configured/default advisor & delegate specs are a *preference seed*, not
-# the final answer. Anthropic can make a model (e.g. claude-fable-5)
-# unavailable at runtime; fir's model registry already prunes it from
-# GetAvailable(). We query that set via ctx.available_models() and degrade to
-# the highest-ranked AVAILABLE Anthropic flagship (advisor) / Haiku (delegate)
-# rather than routing to a dead model.
+# NO provider or model id is hardcoded here. The default advisor/delegate are
+# derived from the EXECUTOR's own provider (the exact provider id, including
+# any ``#account`` suffix — a bare base provider may hold a different, stale
+# credential) and ranked from the registry's live set via
+# ctx.available_models(), using the provider-agnostic signals the host
+# exposes: ``swe_score`` (benchmarked strength) and ``cost_output`` /
+# ``cost_input`` (USD per million tokens). 0 or absent means unknown.
 #
-# The ranking helpers below are the single source of truth: the fallback-
-# sanity tests reuse them so test and runtime always agree on "which model is
-# strongest/cheapest".
-
-# Model id grammar: ``claude-<tier>-<major>[-<minor>][-<YYYYMMDD>]``. The minor
-# is OPTIONAL for every tier — bare ``claude-opus-5`` is a real, live id and an
-# earlier version of these patterns required a minor, so opus-5 was unrankable
-# and the "strongest available" answer silently stayed on opus-4-8. The minor
-# is capped at 2 digits and the date stamp fixed at 8 (YYYYMMDD), so the two
-# groups can never be confused: given ``claude-opus-4-20250514`` the engine
-# backtracks to minor=None, date=20250514.
-#
-# Date-stamped ids ARE ranked, but strictly BELOW the bare alias of the same
-# version (the trailing element of the rank tuple: 1 for bare, 0 for dated).
-# They cannot simply be rejected: on a real host the ONLY live Haiku was
-# ``claude-haiku-4-5-20251001``, and dropping it disabled delegation entirely.
-# Callers dedupe by the version part of the rank, so the same model is never
-# probed twice, and the live id is used VERBATIM — never normalised to a bare
-# alias the API may not accept.
-_FABLE_RE = re.compile(r"^claude-fable-(\d+)(?:-(\d{1,2}))?(?:-(\d{8}))?$")
-_OPUS_RE = re.compile(r"^claude-opus-(\d+)(?:-(\d{1,2}))?(?:-(\d{8}))?$")
-_HAIKU_RE = re.compile(r"^claude-haiku-(\d+)(?:-(\d{1,2}))?(?:-(\d{8}))?$")
+# The ranking helpers below are the single source of truth: tests reuse them
+# so test and runtime always agree on "which model is strongest/cheapest".
 
 
-def _rank_flagship(model_id: str) -> tuple[int, int, int, int] | None:
-    """Rank an Anthropic flagship model id. Higher tuple == stronger.
+def _num(m: Mapping[str, Any], key: str) -> float:
+    try:
+        return float(m.get(key) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
 
-    Returns ``(tier, major, minor, bare)`` — the Fable (Mythos-class) tier
-    always outranks the Opus tier, then major, then minor, and a bare id
-    outranks its own date-stamped snapshot. ``None`` for non-flagship ids.
+
+def _cmp_strength(a: Mapping[str, Any], b: Mapping[str, Any]) -> int:
+    """Compare two models' strength using only signals BOTH sides know.
+
+    Benchmark score when both are scored, else output then input price when
+    both are priced, else 0 (incomparable). Mixing known and unknown (0)
+    values in one tuple would rank an unscored model below every scored one,
+    or let every scored model clear an unscored floor.
     """
-    mid = model_id.strip()
-    m = _FABLE_RE.match(mid)
-    tier = 1
-    if m is None:
-        m = _OPUS_RE.match(mid)
-        tier = 0
-    if m is None:
+    sa, sb = _num(a, "swe_score"), _num(b, "swe_score")
+    if sa > 0 and sb > 0 and sa != sb:
+        return 1 if sa > sb else -1
+    pa, pb = _price(a), _price(b)
+    if pa[0] > 0 and pb[0] > 0 and pa != pb:
+        return 1 if pa > pb else -1
+    return 0
+
+
+def _at_least_as_strong(m: Mapping[str, Any], floor: Mapping[str, Any]) -> bool:
+    """True when *m* is known to be no weaker than *floor*."""
+    sm, sf = _num(m, "swe_score"), _num(floor, "swe_score")
+    if sm > 0 and sf > 0:
+        return sm >= sf
+    pm, pf = _num(m, "cost_output"), _num(floor, "cost_output")
+    if pm > 0 and pf > 0:
+        return pm >= pf
+    return m.get("id") == floor.get("id")
+
+
+def _price(m: Mapping[str, Any]) -> tuple[float, float]:
+    return (_num(m, "cost_output"), _num(m, "cost_input"))
+
+
+def _rankable(m: Mapping[str, Any]) -> bool:
+    """A model carries at least one strength signal."""
+    return _num(m, "swe_score") > 0 or _num(m, "cost_output") > 0
+
+
+def _live_on(available: list[dict], provider: str | None) -> list[dict]:
+    """Live, non-cooling models on exactly *provider*, sorted by id."""
+    out = [
+        m
+        for m in available
+        if m.get("provider") == provider
+        and m.get("id")
+        and not _model_unavailable(provider, m.get("id"))
+    ]
+    return sorted(out, key=lambda m: str(m["id"]))
+
+
+def _rank_advisors(models: list[dict], floor: Mapping[str, Any] | None = None) -> list[dict]:
+    """Rankable models strongest-first, at least as strong as *floor*.
+
+    Models sharing a display name (a dated snapshot and its alias) are the
+    same model: only the first — shortest id — is kept, so it is never probed
+    twice.
+    """
+    cands = [m for m in models if _rankable(m)]
+    if floor is not None and _rankable(floor):
+        cands = [m for m in cands if _at_least_as_strong(m, floor)]
+
+    def order(a: Mapping[str, Any], b: Mapping[str, Any]) -> int:
+        c = _cmp_strength(b, a)  # strongest first
+        if c:
+            return c
+        ka = (len(str(a["id"])), str(a["id"]))
+        kb = (len(str(b["id"])), str(b["id"]))
+        return (ka > kb) - (ka < kb)
+
+    cands.sort(key=functools.cmp_to_key(order))
+    out: list[dict] = []
+    names: set[str] = set()
+    for m in cands:
+        name = str(m.get("name") or "")
+        if name and name in names:
+            continue
+        names.add(name)
+        out.append(m)
+    return out
+
+
+def _pick_delegate(models: list[dict], ceiling: Mapping[str, Any] | None = None) -> dict | None:
+    """Cheapest benchmarked, priced model — strictly cheaper than *ceiling*.
+
+    Requiring a benchmark score keeps unscored legacy/toy models out of the
+    pick. With a ceiling that is itself unpriced there is no basis for
+    "cheaper", so nothing is picked.
+    """
+    cands = [m for m in models if _num(m, "cost_output") > 0 and _num(m, "swe_score") > 0]
+    if ceiling is not None:
+        if _num(ceiling, "cost_output") <= 0:
+            return None
+        ck = _price(ceiling)
+        cands = [m for m in cands if _price(m) < ck]
+    if not cands:
         return None
-    return (tier, int(m.group(1)), int(m.group(2) or 0), 0 if m.group(3) else 1)
+    return min(
+        cands, key=lambda m: (_price(m), -_num(m, "swe_score"), len(str(m["id"])), str(m["id"]))
+    )
 
 
-def _rank_haiku(model_id: str) -> tuple[int, int, int] | None:
-    """Rank a Haiku id by ``(major, minor, bare)``. None if not Haiku."""
-    m = _HAIKU_RE.match(model_id.strip())
-    if m is None:
+def _executor_spec(ctx: fir_ext.Context) -> dict[str, str] | None:
+    """The executor's current ``{provider, model}`` (exact provider id)."""
+    fn = getattr(ctx, "agent_info", None)
+    if fn is None:
         return None
-    return (int(m.group(1)), int(m.group(2) or 0), 0 if m.group(3) else 1)
-
-
-def _best_anthropic_flagship(model_ids: list[str]) -> str | None:
-    """Pick the highest-ranked flagship id from *model_ids* (Fable > Opus)."""
-    best_id: str | None = None
-    best_rank: tuple[int, int, int, int] | None = None
-    for mid in model_ids:
-        r = _rank_flagship(mid)
-        if r is not None and (best_rank is None or r > best_rank):
-            best_rank, best_id = r, mid
-    return best_id
-
-
-def _best_anthropic_haiku(model_ids: list[str]) -> str | None:
-    """Pick the highest-ranked Haiku id from *model_ids*."""
-    best_id: str | None = None
-    best_rank: tuple[int, int, int] | None = None
-    for mid in model_ids:
-        r = _rank_haiku(mid)
-        if r is not None and (best_rank is None or r > best_rank):
-            best_rank, best_id = r, mid
-    return best_id
+    try:
+        info = fn() or {}
+    except Exception:
+        return None
+    model = info.get("model") if isinstance(info, dict) else None
+    if not isinstance(model, dict):
+        return None
+    provider, mid = model.get("provider"), model.get("id")
+    if not provider or not mid:
+        return None
+    return {"provider": str(provider), "model": str(mid)}
 
 
 def _query_available_models(ctx: fir_ext.Context) -> list[dict]:
@@ -481,7 +500,7 @@ def _query_available_models(ctx: fir_ext.Context) -> list[dict]:
     Returns a list of ``{provider, id, name}`` dicts, or ``[]`` when the host
     doesn't implement the verb, the call errors, or the result isn't a list.
     An empty result means "availability unknown" — callers then use their
-    static config unchanged (no regression on older fir).
+    config unchanged (no regression on older fir).
     """
     fn = getattr(ctx, "available_models", None)
     if fn is None:
@@ -560,38 +579,41 @@ def _degrade_role(
     available: list[dict],
     role: str,
 ) -> dict[str, str] | None:
-    """Degrade a static role config to an AVAILABLE model when needed.
+    """Degrade a role spec to an AVAILABLE model when needed.
 
     role is "advisor" or "delegate". Resolution:
       1. cfg None / availability unknown ([]) → return cfg unchanged.
-      2. cfg's provider/model is in the available set → use it.
-      3. Not available, provider != anthropic → keep the static spec (no
-         ranking exists for other providers; avoid a regression).
-      4. Not available, anthropic → pick the highest available flagship
-         (advisor) / Haiku (delegate), preserving effort. The original model
-         id is recorded under ``_fallback`` for the trace line.
-      5. Not available, anthropic, but no rankable model available → None
-         (the role is disabled this session rather than routing to a dead
-         model).
+      2. cfg's provider/model is live and not cooling → use it.
+      3. Its provider has no live models at all → keep cfg (no basis to
+         rank; avoid a regression for providers the registry doesn't list).
+      4. Otherwise pick the strongest (advisor) / cheapest benchmarked
+         (delegate) live model on the SAME provider, preserving effort. The
+         original model id is recorded under ``_fallback`` for the trace.
+      5. Nothing rankable on that provider → None (role skipped this call).
     """
     if cfg is None or not available:
         return cfg
-    in_available = not _model_unavailable(cfg["provider"], cfg["model"]) and any(
-        m.get("provider") == cfg["provider"] and m.get("id") == cfg["model"] for m in available
+    provider = cfg["provider"]
+    in_available = not _model_unavailable(provider, cfg["model"]) and any(
+        m.get("provider") == provider and m.get("id") == cfg["model"] for m in available
     )
     if in_available:
         return cfg
-    if cfg["provider"] != "anthropic":
+    if not any(m.get("provider") == provider for m in available):
         return cfg
-    ids = [
-        m.get("id", "")
-        for m in available
-        if m.get("provider") == "anthropic" and not _model_unavailable("anthropic", m.get("id", ""))
-    ]
-    best = _best_anthropic_haiku(ids) if role == "delegate" else _best_anthropic_flagship(ids)
+    live = _live_on(available, provider)
+    if role == "delegate":
+        best = _pick_delegate(live)
+    else:
+        ranked = _rank_advisors(live)
+        best = ranked[0] if ranked else None
     if best is None:
         return None
-    resolved: dict[str, str] = {"provider": "anthropic", "model": best, "_fallback": cfg["model"]}
+    resolved: dict[str, str] = {
+        "provider": provider,
+        "model": best["id"],
+        "_fallback": cfg["model"],
+    }
     if cfg.get("effort"):
         resolved["effort"] = cfg["effort"]
     return resolved
@@ -620,7 +642,7 @@ def _resolve_role_chain(
     Each configured spec is passed through the existing availability/memo
     filter (:func:`_degrade_role`): models cooling off after a recent failure
     are skipped, and a spec whose own model has gone away degrades to
-    the highest available Anthropic model of its tier (recording ``_fallback``
+    the strongest live model on its own provider (recording ``_fallback``
     for the trace). The author's ORDER is preserved — the chain is not
     collapsed to a single "best" — and duplicate models (which degrade can
     introduce) are removed keeping the first occurrence.
@@ -639,7 +661,7 @@ def _resolve_role_chain(
         # sibling, so it would return a cooling-off model unchanged and we'd
         # re-probe it every call. Skip it here. (When availability IS known,
         # _degrade_role handles the breaker itself by degrading to a live model
-        # of the same tier — e.g. cooling fable -> opus — so we must NOT skip
+        # on the same provider, so we must NOT skip
         # in that case or we'd lose that substitution.)
         if not available and _model_unavailable(spec["provider"], spec["model"]):
             continue
@@ -655,57 +677,45 @@ def _resolve_role_chain(
 
 
 def _dynamic_default_chain(ctx: fir_ext.Context, role: str) -> list[dict[str, str]] | None:
-    """Resolve a role's DEFAULT chain from the live model registry.
+    """Derive a role's DEFAULT chain from the executor and the live registry.
 
-    The hardcoded ``_DEFAULT_ADVISOR_CHAIN`` / ``_DEFAULT_DELEGATE_SPEC``
-    constants drift: hosts have run ``claude-opus-5`` as their executor while
-    the baked chain tail was opus-4-8/opus-4-7 — i.e. escalation could route
-    to a model WEAKER than the one already running. Resolving from
-    ``ctx.available_models()`` (the session registry's live-and-authed set, a
-    local RPC — no network) picks up new flagships with zero code changes.
+    Everything is relative to the executor's provider (exact id, ``#account``
+    included) — never a literal provider or model:
+      * advisor — live models on that provider at least as strong as the
+        executor, strongest first (:func:`_rank_advisors`), top
+        ``_DYNAMIC_ADVISOR_CHAIN_LEN``, plus a thinking-off fallback. When
+        nothing ranks, the executor's own model.
+      * delegate — the cheapest benchmarked model strictly cheaper than the
+        executor (:func:`_pick_delegate`).
 
-    Ranking reuses the existing helpers, so runtime and tests agree:
-      * advisor — ``_rank_flagship`` (Fable tier > Opus tier, then major,
-        minor), strongest first, top ``_DYNAMIC_ADVISOR_CHAIN_LEN``.
-      * delegate — ``_best_anthropic_haiku``, a single-element chain.
-    Date-stamped ids rank below the bare alias of the same version and are
-    deduped away when both are live, so the same model is never probed twice —
-    but they are kept when the snapshot is the ONLY live spelling (observed:
-    a host whose sole live Haiku was ``claude-haiku-4-5-20251001``). Sonnet is
-    deliberately excluded — escalating to a mid tier defeats the purpose, and
-    the executor fallback already covers "no flagship available".
-
-    Returns ``None`` when the live set is empty/unavailable/has no rankable
-    Anthropic entries — the caller then keeps the static constants. Never
-    raises: any failure degrades to the static chain.
+    Returns ``None`` when the executor is unknown or no delegate qualifies;
+    the caller then falls back to the executor. Never raises.
     """
     try:
-        available = _query_available_models(ctx)
-        # Sorted + de-duplicated for deterministic ordering within a rank.
-        ids = sorted({m.get("id", "") for m in available if m.get("provider") == "anthropic"})
-        if role == "delegate":
-            best = _best_anthropic_haiku(ids)
-            return [{"provider": "anthropic", "model": best}] if best else None
-        ranked = [(r, mid) for mid in ids if (r := _rank_flagship(mid)) is not None]
-        if not ranked:
+        executor = _executor_spec(ctx)
+        if executor is None:
             return None
-        # Rank descending; `ids` is already ascending so ties stay stable.
-        ranked.sort(key=lambda p: p[0], reverse=True)
-        # Dedupe by VERSION (tier, major, minor) — a date-stamped id is the
-        # same model as its bare alias and must not be probed twice. Bare
-        # sorts first within a version, so keeping the first occurrence keeps
-        # the bare form; when only the snapshot is live it is kept verbatim.
-        out: list[dict[str, str]] = []
-        seen: set[tuple[int, int, int]] = set()
-        for rank, mid in ranked:
-            version = rank[:3]
-            if version in seen:
-                continue
-            seen.add(version)
-            out.append({"provider": "anthropic", "model": mid})
-            if len(out) == _DYNAMIC_ADVISOR_CHAIN_LEN:
-                break
-        tail = _thinking_off_fallback(available, out)
+        provider = executor["provider"]
+        available = _query_available_models(ctx)
+        live = _live_on(available, provider)
+        exec_info = next(
+            (
+                m
+                for m in available
+                if m.get("provider") == provider and m.get("id") == executor["model"]
+            ),
+            None,
+        )
+        if role == "delegate":
+            best = _pick_delegate(live, exec_info or {})
+            return [{"provider": provider, "model": best["id"]}] if best else None
+        out = [
+            {"provider": provider, "model": m["id"]}
+            for m in _rank_advisors(live, exec_info)[:_DYNAMIC_ADVISOR_CHAIN_LEN]
+        ]
+        if not out:
+            return [executor]
+        tail = _thinking_off_fallback(live, out)
         if tail is not None:
             out.append(tail)
         return out
@@ -713,50 +723,28 @@ def _dynamic_default_chain(ctx: fir_ext.Context, role: str) -> list[dict[str, st
         return None
 
 
-_SONNET_RE = re.compile(r"^claude-sonnet-(\d+)(?:-(\d{1,2}))?(?:-(\d{8}))?$")
-
-
-def _thinking_off_fallback(
-    available: list[dict], chain: list[dict[str, str]]
-) -> dict[str, str] | None:
+def _thinking_off_fallback(live: list[dict], chain: list[dict[str, str]]) -> dict[str, str] | None:
     """A last advisor candidate whose thinking can REALLY be turned off.
 
-    Every flagship in the default chain reasons adaptively, so a
-    redacted-reasoning-only failure there can never be retried with thinking
-    genuinely off — ``off`` is downgraded to minimal effort and the retry is
-    the same call again. Appending one non-adaptive reasoning model (strongest
-    Opus/Fable first, then Sonnet) gives the walk a real fallback for that
-    probe. Returns ``None`` when the chain already has such a candidate, or
-    the host reports no model flags (an older fir: nothing can be judged).
+    When every chain model reasons adaptively, a redacted-reasoning-only
+    failure can never be retried with thinking genuinely off — ``off`` is
+    downgraded to minimal effort. Appending the strongest non-adaptive
+    reasoning model from the same provider gives the walk a real fallback.
+    Returns ``None`` when the chain already has such a candidate, or the host
+    reports no model flags (an older fir: nothing can be judged).
     """
-    flagged = [
-        m
-        for m in available
-        if m.get("provider") == "anthropic" and m.get("id") and "reasoning" in m
-    ]
+    flagged = [m for m in live if "reasoning" in m]
     if not flagged:
         return None
     flags = {m["id"]: _can_disable_thinking(m) for m in flagged}
     if any(flags.get(c["model"], False) for c in chain):
         return None
-    best: tuple[tuple, str] | None = None
-    for m in flagged:
-        mid = m["id"]
-        if not m.get("reasoning") or not flags[mid] or _model_unavailable("anthropic", mid):
-            continue
-        r = _rank_flagship(mid)
-        if r is not None:
-            key: tuple = (1, *r)
-        else:
-            sm = _SONNET_RE.match(mid)
-            if sm is None:
-                continue
-            key = (0, 0, int(sm.group(1)), int(sm.group(2) or 0), 0 if sm.group(3) else 1)
-        if best is None or key > best[0]:
-            best = (key, mid)
-    if best is None:
+    cands = [m for m in flagged if m.get("reasoning") and flags[m["id"]]]
+    ranked = _rank_advisors(cands)
+    if not ranked:
         return None
-    return {"provider": "anthropic", "model": best[1], "effort": _REASONING_OFF_EFFORT}
+    best = ranked[0]
+    return {"provider": best["provider"], "model": best["id"], "effort": _REASONING_OFF_EFFORT}
 
 
 def _resolve_role_chain_dynamic(
@@ -768,8 +756,8 @@ def _resolve_role_chain_dynamic(
     """Resolve a role chain, substituting the dynamic default when applicable.
 
     An explicit ``aside.json`` value (including ``off``/``none``, which yields
-    ``cfg is None``) ALWAYS wins — the dynamic chain replaces only the bundled
-    static default.
+    ``cfg is None``) ALWAYS wins — the dynamic chain replaces only the derived
+    (empty) default.
     """
     if cfg is not None and from_default:
         dynamic = _dynamic_default_chain(ctx, role)
@@ -887,7 +875,7 @@ def _classify_empty_blocks(blocks_str: str) -> str:
 # provider asserts a failure but supplies no diagnosis:
 #
 #   provider reported stop_reason=error with no error message
-#       (provider=anthropic model=claude-fable-5 blocks: [])
+#       (provider=<provider> model=<model-id> blocks: [])
 #
 # This is the ONE signal that a candidate's call hard-failed, as opposed to a
 # live model producing nothing useful. Before v0.1.3 the two were
@@ -1100,7 +1088,7 @@ def _is_redacted_thinking_error(msg: str) -> bool:
     over-read the evidence. The experiment could not have distinguished input
     from route: a ``effort="off"`` request is DOWNGRADED to minimal effort on
     an always-on adaptive model (``ai.resolveReasoning``), and all eight
-    attempts were adaptive Anthropic models, so not one of them ever ran with
+    attempts were adaptive models, so not one of them ever ran with
     thinking actually disabled. The 8/8 observation stands; "advancing cannot
     help" does not follow from it.
 
@@ -1168,7 +1156,7 @@ def _redacted_no_off_diagnosis(role_label: str | None, attempts: int, errs: list
         "candidate has always-on adaptive thinking, so 'off' was downgraded to "
         "minimal effort and the retry re-ran the identical call. The cause is not "
         "established. FIX: add an advisor candidate whose thinking can really be "
-        "turned off (a non-adaptive model, e.g. a Sonnet or Opus 4.x entry at the "
+        "turned off (a non-adaptive reasoning model at the "
         "end of the aside.json advisor chain), or answer without the advisor. "
         f"Evidence: {joined}"
     )
@@ -1775,7 +1763,7 @@ def _run_side_query_chain(
       * A candidate fails with a ROUTE-shaped error (transport, auth) → the
         model is NOT cooled off (we have no evidence it is dead) and the walk
         STOPS, terminating on the executor. Walking the rest of an
-        all-Anthropic chain after a provider-wide fault (429, bad key) is N
+        single-provider chain after a provider-wide fault (429, bad key) is N
         doomed calls; the executor is the one route guaranteed to be
         configured and warm.
       * The chain ends (exhausted or stopped) after trying ≥1 candidate →
@@ -2747,20 +2735,20 @@ _USER_STRONG_RE = re.compile(
 
 
 def _strong_source_with_default() -> tuple[dict[str, str] | list[dict[str, str]] | None, bool]:
-    """Strong advisor config and whether it is the bundled default.
+    """Strong advisor config and whether it is the derived default.
 
-    A missing ``strong_advisor`` key uses the same bundled flagship-first
-    chain as the advisor (Fable first), which runtime resolution replaces
-    with the live strongest-first chain. A malformed value also falls back to
+    A missing ``strong_advisor`` key uses the same derived default as the
+    advisor: the live strongest-first chain on the executor's provider. A
+    malformed value also falls back to
     the default. Only an explicit opt-out
     (``null``/``"off"``/``"none"``) disables strong mode.
     """
-    return _load_role_config_source(_STRONG_CONFIG_KEY, _DEFAULT_ADVISOR_CHAIN)
+    return _load_role_config_source(_STRONG_CONFIG_KEY)
 
 
 def _strong_source() -> dict[str, str] | list[dict[str, str]] | None:
     """Strong advisor config (``strong_advisor`` in aside.json, else the
-    bundled default chain), or None when explicitly disabled."""
+    derived default chain), or None when explicitly disabled."""
     return _strong_source_with_default()[0]
 
 
@@ -3884,8 +3872,8 @@ def cmd_aside_advisor(args: list[str], ctx: fir_ext.Context):
                 "message": (
                     "aside-advisor: disabled (advisor: off in aside.json).\n\n"
                     "Set one with:\n"
-                    "  /aside-advisor anthropic/claude-opus-4-x\n"
-                    "  /aside-advisor anthropic/claude-opus-4-x:high\n\n"
+                    "  /aside-advisor <provider>/<model-id>\n"
+                    "  /aside-advisor <provider>/<model-id>:high\n\n"
                     "Changes take effect on the next session start."
                 ),
             }
@@ -3921,7 +3909,7 @@ def cmd_aside_advisor(args: list[str], ctx: fir_ext.Context):
             "message": (
                 f"aside-advisor: malformed spec {spec!r}.\n"
                 "Expected 'provider/model' or 'provider/model:effort' "
-                "(e.g. 'anthropic/claude-opus-4-x:high')."
+                "(e.g. '<provider>/<model-id>:high')."
             ),
         }
     err = _save_advisor_config(parsed)
@@ -3959,7 +3947,7 @@ def cmd_aside_delegate(args: list[str], ctx: fir_ext.Context):
                 "message": (
                     "aside-delegate: disabled (delegate: off in aside.json).\n\n"
                     "Set one with:\n"
-                    "  /aside-delegate anthropic/claude-haiku-4-5\n\n"
+                    "  /aside-delegate <provider>/<model-id>\n\n"
                     "Changes take effect on the next session start."
                 ),
             }
@@ -3995,7 +3983,7 @@ def cmd_aside_delegate(args: list[str], ctx: fir_ext.Context):
             "message": (
                 f"aside-delegate: malformed spec {spec!r}.\n"
                 "Expected 'provider/model' or 'provider/model:effort' "
-                "(e.g. 'anthropic/claude-haiku-4-5:low')."
+                "(e.g. '<provider>/<model-id>:low')."
             ),
         }
     err = _save_role_config("delegate", parsed)

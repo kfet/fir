@@ -283,6 +283,14 @@ type AvailableModel struct {
 	// actually honoured.
 	Reasoning        bool `json:"reasoning,omitempty"`
 	AdaptiveThinking bool `json:"adaptive_thinking,omitempty"`
+
+	// Provider-agnostic strength/price signals, so extensions can rank
+	// models without hardcoding provider or model ids. CostInput/CostOutput
+	// are USD per million tokens; SWEScore is the best known SWE-bench
+	// Verified score (0-100). Always emitted: 0 means unknown.
+	CostInput  float64 `json:"cost_input"`
+	CostOutput float64 `json:"cost_output"`
+	SWEScore   float64 `json:"swe_score"`
 }
 
 // AvailableModelsResult is the result of "available_models" — the session

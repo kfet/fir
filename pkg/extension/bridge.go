@@ -364,6 +364,9 @@ func (b *Bridge) handleInbound(req *Request, codec *Codec, api BridgeAPI) {
 				Name:             m.Name,
 				Reasoning:        m.Reasoning,
 				AdaptiveThinking: m.AdaptiveThinking,
+				CostInput:        m.Cost.Input,
+				CostOutput:       m.Cost.Output,
+				SWEScore:         m.SWEScore,
 			})
 		}
 		result = AvailableModelsResult{Models: out}
