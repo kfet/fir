@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.76.0] - 2026-12-01
+
+### Changed
+
+- **Model catalog regenerated**: 2 models with changed pricing/limits (openrouter: deepseek/deepseek-v4-pro, ~deepseek/deepseek-v4-flash-latest).
+
 ### Added
 
 - ACP: `authenticate` with `_meta.auth.wait: true` and a pending login `id` blocks until that interactive login ends by any source (pasted redirect, loopback callback, device-code poll, cancel, timeout) and returns `ok`, `cancelled` or the login error, so clients learn about out-of-band completion. Dropping the wait does not cancel the login.
@@ -12,6 +18,7 @@
 
 - **Model catalog regenerated**: added `huggingface/Qwen/Qwen3-Coder-480B-A35B-Instruct`, `huggingface/RadixArk/DaisyRose-27B` (+2 on aggregators); removed `opencode-go/kimi-k2.7-code`, `opencode/kimi-k2.7-code` (+4 on aggregators); 38 models with changed pricing/limits.
 - Login prompts: device code shown alone on its own line for easy copying on phones; Codex/Antigravity/Poe browser instructions explain pasting the address back when fir runs on another machine.
+
 ## [1.75.0] - 2026-11-30
 
 ### Changed
