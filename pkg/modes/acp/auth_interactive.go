@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -33,6 +34,11 @@ import (
 //
 //	Call 2 request:  { methodId, _meta: { auth: { interactive: true, redirect: "<url>" } } }
 //	Call 2 response: { _meta: { auth: { state: "ok" } } } or error
+//
+//	Wait:            { methodId, _meta: { auth: { interactive: true, id, wait: true } } }
+//	                 → blocks until that login ends by any source (call 2,
+//	                   loopback, device-code poll, cancel, timeout):
+//	                   state "ok" / "cancelled", or a JSON-RPC error.
 //
 //	Cancel:          { methodId, _meta: { auth: { interactive: true, cancel: true } } }
 //	                 → cancels any in-flight login for methodId; response state: "cancelled".
@@ -73,6 +79,14 @@ type pendingAuth struct {
 	paste chan string
 	// done receives the final result of authStorage.Login.
 	done chan error
+	// finished is closed once Login returns; result then holds its error.
+	// Unlike done it is a broadcast, so any number of wait calls
+	// (_meta.auth.wait) can observe the outcome alongside call 2.
+	finished chan struct{}
+	result   error
+	// cancelled is set before an explicit cancel so waiters report
+	// state "cancelled" rather than a context error.
+	cancelled atomic.Bool
 }
 
 // authMetaIn is the parsed form of the request `_meta.auth` object.
@@ -81,6 +95,7 @@ type authMetaIn struct {
 	ID          string // pending login id (echo of what call 1 returned)
 	Redirect    string
 	Cancel      bool
+	Wait        bool   // block until the login id finishes by any source
 	SessionID   string // ACP session whose MCP manager runs an mcp:* login
 }
 
@@ -108,6 +123,9 @@ func parseAuthMeta(meta any) authMetaIn {
 	}
 	if v, ok := a["cancel"].(bool); ok {
 		out.Cancel = v
+	}
+	if v, ok := a["wait"].(bool); ok {
+		out.Wait = v
 	}
 	if v, ok := a["sessionId"].(string); ok {
 		out.SessionID = v
@@ -140,6 +158,10 @@ func (pa *firAgent) authenticateOAuthInteractive(reqCtx context.Context, method 
 	if in.Cancel {
 		pa.cancelPendingAuthFor(method.Id, in.ID)
 		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateCancelled, in.ID, "", "", "")}, nil
+	}
+
+	if in.Wait {
+		return pa.waitPendingAuth(reqCtx, method.Id, in.ID)
 	}
 
 	// Call 2: a redirect was supplied → submit to the parked Login.
@@ -201,6 +223,7 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 		authInfo: make(chan pinoauth.AuthInfo, 1),
 		paste:    make(chan string, 1),
 		done:     make(chan error, 1),
+		finished: make(chan struct{}),
 	}
 
 	pa.registerPendingAuth(pending)
@@ -239,6 +262,8 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 			// loopback listener (no call 2 ever arrives) still takes effect.
 			pl.onSuccess()
 		}
+		pending.result = err
+		close(pending.finished)
 		pending.done <- err
 		// Release the manual-input waiter if the loopback won the race.
 		cancel()
@@ -315,6 +340,31 @@ func (pa *firAgent) completePendingAuth(reqCtx context.Context, methodID, id, re
 	}
 }
 
+// waitPendingAuth blocks until the pending login id finishes by any
+// source — call 2, the loopback callback, device-code polling, cancel or
+// timeout — and reports how. It never feeds or cancels the flow, and a
+// caller that hangs up just stops waiting: the login carries on.
+func (pa *firAgent) waitPendingAuth(reqCtx context.Context, methodID, id string) (acpsdk.AuthenticateResponse, error) {
+	pending := pa.lookupPendingAuth(id)
+	if id == "" || pending == nil || pending.methodID != methodID {
+		return acpsdk.AuthenticateResponse{}, fmt.Errorf("%w: %s", errNoPendingAuth, id)
+	}
+	select {
+	case <-pending.finished:
+	case <-reqCtx.Done():
+		return acpsdk.AuthenticateResponse{}, reqCtx.Err()
+	}
+	// The flow is over either way; drop it so a late call 2 fails fast.
+	pa.unregisterPendingAuth(id, pending)
+	if pending.cancelled.Load() {
+		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateCancelled, id, "", "", "")}, nil
+	}
+	if pending.result != nil {
+		return acpsdk.AuthenticateResponse{}, fmt.Errorf("oauth login failed for %s: %w", pending.label, pending.result)
+	}
+	return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateOK, id, "", "", "")}, nil
+}
+
 func (pa *firAgent) registerPendingAuth(p *pendingAuth) {
 	// Arm before publishing so readers under pa.mu never race the write.
 	p.reap = time.AfterFunc(pendingAuthTimeout+time.Minute, func() { pa.unregisterPendingAuth(p.id, p) })
@@ -373,6 +423,7 @@ func (pa *firAgent) cancelPendingAuth(id string) {
 		return
 	}
 	p.stopReap()
+	p.cancelled.Store(true)
 	p.cancel()
 	// Drain the goroutine's final result so it doesn't leak. The goroutine
 	// may have already exited (cancel triggers loginCtx.Done() inside the

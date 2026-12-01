@@ -216,7 +216,7 @@ func (pa *firAgent) handleAuthenticate(ctx context.Context, req acpsdk.Authentic
 		// the pasted redirect URL comes back in a second authenticate
 		// call. Legacy (non-interactive) clients fall through to the
 		// blocking branch below.
-		if in := parseAuthMeta(req.Meta); in.Interactive || in.Cancel || in.Redirect != "" {
+		if in := parseAuthMeta(req.Meta); in.Interactive || in.Cancel || in.Wait || in.Redirect != "" {
 			return pa.authenticateOAuthInteractive(ctx, method, in)
 		}
 		return pa.authenticateOAuth(ctx, method)

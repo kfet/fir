@@ -30,13 +30,26 @@ Call 2 response: { _meta: { auth: { state: "ok", id } } } or JSON-RPC error
 
 Cancel:          authenticate { methodId, _meta: { auth: { interactive: true, id, cancel: true } } }
                  → { _meta: { auth: { state: "cancelled", id } } }
+
+Wait:            authenticate { methodId, _meta: { auth: { interactive: true, id, wait: true } } }
+                 → blocks until the flow ends by ANY source (call 2, loopback
+                   callback, device-code poll, cancel, timeout), then
+                   { _meta: { auth: { state: "ok" | "cancelled", id } } } or JSON-RPC error
 ```
+
+- Wait lets a client learn that a login finished out of band (device code,
+  browser on the agent host) so it can stop treating the next chat message as
+  a paste. It neither feeds nor cancels the flow; dropping the wait request
+  only stops waiting. Unknown `id` → "no pending interactive login". Any
+  number of waits may run alongside call 2. A fir without wait support treats
+  the request as a new call 1 and answers `needs_redirect` with a fresh `id`:
+  clients should cancel that id and fall back to paste-only behaviour.
 
 - `id` is an opaque per-flow handle returned by call 1. Several flows for the
   same method may run at once. Call 2 and cancel must send the same `methodId`
   as call 1; a call 2 with an `id` from another method is rejected as "no
   pending interactive login", and such a cancel is a no-op.
-- A parked flow times out after 10 minutes. Call 2 after that, or for an
+- A parked flow times out after 16 minutes. Call 2 after that, or for an
   unknown `id`, fails with "no pending interactive login" — the relay should
   tell the user to start over.
 - If the caller drops call 1 before a URL is produced, or call 2 before the

@@ -53,6 +53,9 @@ func (pa *firAgent) authenticateMCP(reqCtx context.Context, methodID, server str
 		pa.cancelPendingAuthFor(methodID, in.ID)
 		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateCancelled, in.ID, "", "", "")}, nil
 	}
+	if in.Wait {
+		return pa.waitPendingAuth(reqCtx, methodID, in.ID)
+	}
 	if in.Redirect != "" {
 		return pa.completePendingAuth(reqCtx, methodID, in.ID, in.Redirect)
 	}
