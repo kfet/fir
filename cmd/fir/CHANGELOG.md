@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.75.0] - 2026-11-30
+
+### Changed
+
+- Auto-update now covers Homebrew installs: it runs `brew upgrade <fir formula>`, which upgrades fir only and no other formula. The existing `autoUpdate` setting controls it.
+
 ## [1.74.0] - 2026-11-30
 
 ### Fixed
