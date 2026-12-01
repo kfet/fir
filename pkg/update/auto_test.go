@@ -16,6 +16,7 @@ type fakeAuto struct {
 	installs []string
 	mod      time.Time
 	failWith error
+	brews    int
 }
 
 func (f *fakeAuto) env() autoEnv {
@@ -27,6 +28,13 @@ func (f *fakeAuto) env() autoEnv {
 				return nil, errors.New("no fetch")
 			}
 			return f.fetched, nil
+		},
+		brewUpgrade: func(context.Context) error {
+			if f.failWith != nil {
+				return f.failWith
+			}
+			f.brews++
+			return nil
 		},
 		install: func(_ context.Context, rel *Release, _ string) error {
 			if f.failWith != nil {
@@ -106,7 +114,6 @@ func TestAutoUpdate_SkipsDevBrewAndReadOnly(t *testing.T) {
 	}{
 		"dev":      {"dev", func(*fakeAuto) {}},
 		"devbuild": {"1.0.0-dev+abc", func(*fakeAuto) {}},
-		"brew":     {"1.0.0", func(f *fakeAuto) { f.exe = "/opt/homebrew/Cellar/fir/1.0.0/bin/fir" }},
 		"readonly": {"1.0.0", func(f *fakeAuto) { f.writable = false }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -233,5 +240,20 @@ func TestDefaultAutoEnv(t *testing.T) {
 	}
 	if err := env.install(context.Background(), &Release{Version: "1.0.0"}, filepath.Join(dir, "fir")); err == nil {
 		t.Fatal("install without assets")
+	}
+}
+
+func TestAutoUpdate_BrewUpgradesFormula(t *testing.T) {
+	f, dir := newFake(), t.TempDir()
+	f.exe = "/opt/homebrew/Cellar/fir/1.0.0/bin/fir"
+	r := rel("1.1.0", f.now.Add(-48*time.Hour))
+	got, err := autoUpdate(context.Background(), f.env(), "1.0.0", dir, r, DefaultAutoCooldown)
+	if err != nil || got != "1.1.0" || f.brews != 1 || len(f.installs) != 0 {
+		t.Fatalf("got %q err %v brews %d installs %v", got, err, f.brews, f.installs)
+	}
+	// Pending is remembered, and brew is not run again.
+	got, _ = autoUpdate(context.Background(), f.env(), "1.0.0", dir, r, DefaultAutoCooldown)
+	if got != "1.1.0" || f.brews != 1 {
+		t.Fatalf("got %q brews %d", got, f.brews)
 	}
 }

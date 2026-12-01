@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -59,6 +61,8 @@ type autoEnv struct {
 	install    func(ctx context.Context, rel *Release, exe string) error
 	isWritable func(dir string) bool
 	modTime    func(path string) (time.Time, error)
+	// brewUpgrade upgrades the fir formula only, for a brew-managed exe.
+	brewUpgrade func(ctx context.Context) error
 }
 
 func defaultAutoEnv() autoEnv {
@@ -72,7 +76,8 @@ func defaultAutoEnv() autoEnv {
 			}
 			return updateTo(ctx, rel.inner, exe)
 		},
-		isWritable: dirWritable,
+		isWritable:  dirWritable,
+		brewUpgrade: autoBrewUpgrade,
 		modTime: func(path string) (time.Time, error) {
 			info, err := os.Stat(path)
 			if err != nil {
@@ -89,8 +94,9 @@ func defaultAutoEnv() autoEnv {
 //
 // latest is what CheckLatest returned (nil when up to date). It returns the
 // version now on disk that is newer than currentVersion — installed by this
-// call or by an earlier one — or "" when there is none. Dev builds, brew
-// installs and binaries in a directory fir cannot write are left alone.
+// call or by an earlier one — or "" when there is none. Dev builds and
+// binaries in a directory fir cannot write are left alone; a brew install is
+// upgraded with `brew upgrade <formula>`, fir only.
 func AutoUpdate(ctx context.Context, currentVersion, stateDir string, latest *Release, cooldown time.Duration) (string, error) {
 	return autoUpdate(ctx, defaultAutoEnv(), currentVersion, stateDir, latest, cooldown)
 }
@@ -157,7 +163,17 @@ func pendingVersion(env autoEnv, st autoState, currentVersion string) string {
 		return ""
 	}
 	exe, err := env.exePath()
-	if err != nil || exe != st.InstalledExe {
+	if err != nil {
+		return ""
+	}
+	if st.InstalledExe == brewExeMarker {
+		// brew put the new version in a new keg; the running exe is the old one.
+		if _, brew := splitCellarPath(exe); brew {
+			return st.InstalledVersion
+		}
+		return ""
+	}
+	if exe != st.InstalledExe {
 		return ""
 	}
 	if mod, err := env.modTime(exe); err != nil || !mod.Equal(st.InstalledMod) {
@@ -185,13 +201,39 @@ func cooledDown(statePath string, st *autoState, latest *Release, now time.Time,
 	return now.Sub(start) >= cooldown
 }
 
+// brewExeMarker stands in for InstalledExe when brew did the install.
+const brewExeMarker = "brew"
+
+// autoBrewUpgrade runs `brew upgrade <fir formula>` quietly. It upgrades fir
+// only: dependents are not checked and no other formula is touched. brew's own
+// tap auto-update still runs, so it sees the new formula version.
+func autoBrewUpgrade(ctx context.Context) error {
+	inst, err := DetectBrewInstall(ctx)
+	if err != nil {
+		return err
+	}
+	if inst == nil || inst.BrewPath == "" {
+		return errNotAutoUpdatable
+	}
+	cmd := exec.CommandContext(ctx, inst.BrewPath, "upgrade", inst.Formula)
+	cmd.Env = append(os.Environ(),
+		"HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1",
+		"HOMEBREW_NO_ENV_HINTS=1",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("brew upgrade %s: %w: %s", inst.Formula, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 func installRelease(ctx context.Context, env autoEnv, latest *Release) (string, error) {
 	exe, err := env.exePath()
 	if err != nil {
 		return "", fmt.Errorf("locate current executable: %w", err)
 	}
 	if _, brew := splitCellarPath(exe); brew {
-		return "", errNotAutoUpdatable // brew owns this binary
+		// brew owns this binary: let brew upgrade the fir formula only.
+		return brewExeMarker, env.brewUpgrade(ctx)
 	}
 	if !env.isWritable(filepath.Dir(exe)) {
 		return "", errNotAutoUpdatable // e.g. root-owned system packaging
