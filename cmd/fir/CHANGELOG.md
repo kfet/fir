@@ -2,12 +2,15 @@
 
 ## [Unreleased]
 
+## [1.74.0] - 2026-11-30
+
 ### Fixed
 
 - aside: escalation on an account-suffixed provider (`<provider>#<account>`) no longer falls back to the bare provider's stale credential.
 
 ### Changed
 
+- Model catalog regenerated: added 4 aggregator models; removed `anthropic/claude-sonnet-4-5` (+ dated snapshot) and 7 aggregator models; 26 models with changed pricing/limits.
 - aside: the default advisor/delegate no longer hardcode provider or model ids; they are derived per call from the executor's exact provider — advisor = live models at least as strong as the executor (by `swe_score`, else price), delegate = cheapest benchmarked model cheaper than the executor. No cross-provider default; pin one in `aside.json` if wanted.
 
 ### Added
