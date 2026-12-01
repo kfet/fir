@@ -74,7 +74,11 @@ else:
         callback_addr="127.0.0.1:0",
         callback_path="/cb",
         manual_redirect_uri="",
-        open_url_instructions="Approve the connection in your browser to continue.",
+        open_url_instructions=(
+            "Approve the connection in your browser. If the page then fails to load "
+            "(fir runs on another machine), copy the full address from the address "
+            "bar and paste it here."
+        ),
         short_url_base="https://tinyurl.com/fir-poe",
     )
 

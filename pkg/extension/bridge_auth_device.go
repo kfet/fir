@@ -154,9 +154,9 @@ func deviceInstructions(base string, dc *DeviceCodeSpec, s *deviceSession) strin
 	if base != "" {
 		b.WriteString("\n\n")
 	}
-	fmt.Fprintf(&b, "Or, on any device, open %s and enter code: %s", dc.VerificationURL, s.userCode)
+	fmt.Fprintf(&b, "Or, on any device, open this link:\n%s\n\nThen enter this code:\n`%s`", dc.VerificationURL, s.userCode)
 	if dc.Hint != "" {
-		b.WriteString("\n")
+		b.WriteString("\n\n")
 		b.WriteString(dc.Hint)
 	}
 	return b.String()

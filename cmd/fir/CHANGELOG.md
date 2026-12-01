@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Login prompts: device code shown alone on its own line for easy copying on phones; Codex/Antigravity/Poe browser instructions explain pasting the address back when fir runs on another machine.
+
 ## [1.75.0] - 2026-11-30
 
 ### Changed

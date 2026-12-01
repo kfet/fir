@@ -135,8 +135,8 @@ func TestDeviceCode_DeviceWins(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	browser := strings.Index(instructions, "Complete the sign-in")
-	device := strings.Index(instructions, "https://example.test/device and enter code: ABCD-1234")
-	if browser != 0 || device < 0 || !strings.Contains(instructions, "If disabled, enable it.") {
+	device := strings.Index(instructions, "Or, on any device, open this link:\nhttps://example.test/device\n\nThen enter this code:\n`ABCD-1234`\n\nIf disabled, enable it.")
+	if browser != 0 || device < 0 {
 		t.Errorf("instructions = %q: want browser text first, then device link+code+hint", instructions)
 	}
 	body := f.body()

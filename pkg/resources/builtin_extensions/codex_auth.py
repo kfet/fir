@@ -50,7 +50,10 @@ fir_ext.declare_oauth_provider(
         "codex_cli_simplified_flow": "true",
         "originator": "fir",
     },
-    open_url_instructions="Complete the sign-in in your browser.",
+    open_url_instructions=(
+        "Sign in in your browser. If the page then fails to load (fir runs on another "
+        "machine), copy the full address from the address bar and paste it here."
+    ),
     short_url_base="https://tinyurl.com/fir-cdx",
     device_code={
         "usercode_url": "https://auth.openai.com/api/accounts/deviceauth/usercode",
@@ -58,8 +61,8 @@ fir_ext.declare_oauth_provider(
         "verification_url": "https://auth.openai.com/codex/device",
         "redirect_uri": "https://auth.openai.com/deviceauth/callback",
         "hint": (
-            "If the page says device code login is disabled, enable it in "
-            "ChatGPT → Settings → Security, or use the link above."
+            "If it says device code login is disabled, enable it in "
+            "ChatGPT → Settings → Security, or use the paste method above."
         ),
         # Cloudflare in front of auth.openai.com rejects some default
         # User-Agents (HTTP 530); send a Codex-CLI-like one.
