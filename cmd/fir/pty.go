@@ -21,6 +21,7 @@ import (
 //	fir pty send TARGET TEXT   — send text + Enter
 //	fir pty sendraw TARGET DATA — send raw bytes
 //	fir pty capture TARGET [LINES] — capture output
+//	fir pty osc TARGET [--clear] — print recorded OSC 7577 bodies
 //	fir pty wait TARGET PATTERN [TIMEOUT] — wait for pattern
 //	fir pty list [SESSION]     — list sessions/windows
 //	fir pty kill NAME          — kill session
@@ -31,7 +32,7 @@ func runPTY() {
 	args := os.Args[2:] // skip "fir pty"
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "usage: fir pty <command> [args...]")
-		fmt.Fprintln(os.Stderr, "commands: serve, new, win, send, sendraw, capture, wait, list, kill, killwin, alive, shutdown")
+		fmt.Fprintln(os.Stderr, "commands: serve, new, win, send, sendraw, capture, osc, wait, list, kill, killwin, alive, shutdown")
 		os.Exit(1)
 	}
 
@@ -140,6 +141,24 @@ func runPTY() {
 			}
 		}
 		call(client, "wait", map[string]any{"target": args[0], "pattern": args[1], "timeout": timeout})
+
+	case "osc":
+		need(args, 1, "fir pty osc TARGET [--clear]")
+		clear := len(args) > 1 && args[1] == "--clear"
+		resp, err := client.Call("osc", map[string]any{"target": args[0], "clear": clear})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if resp.Error != "" {
+			fmt.Fprintf(os.Stderr, "error: %s\n", resp.Error)
+			os.Exit(1)
+		}
+		var bodies []string
+		json.Unmarshal(resp.Result, &bodies)
+		for _, b := range bodies {
+			fmt.Println(b)
+		}
 
 	case "list":
 		session := ""

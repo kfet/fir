@@ -10,7 +10,7 @@ require (
 	github.com/kfet/agent v0.6.4
 	github.com/kfet/ai v0.1.2
 	github.com/kfet/distkit v0.1.8
-	github.com/kfet/firpty v0.3.0
+	github.com/kfet/firpty v0.4.0
 	github.com/kfet/pinexec v0.0.4
 	github.com/kfet/skipstone v0.1.2
 	github.com/kfet/tui v0.1.2
