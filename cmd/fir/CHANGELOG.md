@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.79.0] - 2026-12-02
+
 ### Added
 - `fir pty osc TARGET [--clear]` prints the OSC 7577 sequences a window's program emitted (firpty v0.4.0), for testing terminal-resume reporting; see `docs/testing-osc7577.md`.
+
+### Changed
+- **Model catalog regenerated**: 11 model(s) with changed pricing/limits.
 
 ## [1.78.0] - 2026-12-02
 
