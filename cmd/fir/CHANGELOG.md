@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- TUI reports `fir --resume <session>` to terminals supporting the OSC 7577 Program Resume Protocol (draft v0.5) when `OSC7577_TOKEN` is set; clears on /quit or Ctrl+D; `terminalResume: false` disables.
+
 ## [1.77.0] - 2026-12-01
 
 ### Changed

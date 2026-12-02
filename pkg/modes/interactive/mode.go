@@ -20,6 +20,7 @@ import (
 	"github.com/kfet/fir/pkg/mcp"
 	"github.com/kfet/fir/pkg/modes/interactive/components"
 	itheme "github.com/kfet/fir/pkg/modes/interactive/theme"
+	"github.com/kfet/fir/pkg/osc7577"
 	"github.com/kfet/fir/pkg/resources"
 	"github.com/kfet/fir/pkg/resources/clipboard"
 	"github.com/kfet/fir/pkg/session"
@@ -185,6 +186,10 @@ type InteractiveMode struct {
 	mcpLogin func(ctx context.Context, server string, cb pinoauth.LoginCallbacks) error
 	// mcpLogout removes stored credentials for one MCP server (optional).
 	mcpLogout func(server string) error
+
+	resumeToken string
+	resume      *osc7577.Reporter
+	userQuit    atomic.Bool
 }
 
 // InteractiveModeOptions configures the interactive mode.
@@ -208,6 +213,9 @@ type InteractiveModeOptions struct {
 	MCPLogin func(ctx context.Context, server string, cb pinoauth.LoginCallbacks) error
 	// MCPLogout removes stored credentials for one MCP server (optional).
 	MCPLogout func(server string) error
+	// ResumeToken is the OSC7577_TOKEN taken from the environment; empty
+	// disables resume reports.
+	ResumeToken string
 }
 
 // NewInteractiveMode creates a new interactive mode.
@@ -259,6 +267,7 @@ func NewInteractiveMode(
 		mcpReload:          opts.MCPReload,
 		mcpLogin:           opts.MCPLogin,
 		mcpLogout:          opts.MCPLogout,
+		resumeToken:        opts.ResumeToken,
 	}
 
 	m.markdownTheme = itheme.GetMarkdownTheme()
@@ -530,6 +539,7 @@ func (m *InteractiveMode) Init() error {
 	// Create terminal and TUI
 	term := tui.NewProcessTerminal()
 	m.ui = tui.NewTUI(term, false)
+	m.setupResume()
 
 	// Create header with keybinding hints
 	t := itheme.GetTheme()
@@ -796,6 +806,9 @@ func (m *InteractiveMode) shutdown() {
 	if m.ui != nil {
 		m.ui.Stop()
 	}
+	if m.userQuit.Load() {
+		m.resume.Clear()
+	}
 }
 
 // Send pushes a message into the running UI event loop. Safe to call from any
@@ -972,7 +985,7 @@ func (m *InteractiveMode) setupEditorHandlers() {
 
 	// Ctrl+D handler
 	m.editor.OnCtrlD = func() {
-		m.Shutdown()
+		m.quit()
 	}
 
 	// Register app action handlers

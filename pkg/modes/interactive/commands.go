@@ -21,6 +21,7 @@ import (
 	"github.com/kfet/fir/pkg/models"
 	"github.com/kfet/fir/pkg/modes/interactive/components"
 	itheme "github.com/kfet/fir/pkg/modes/interactive/theme"
+	"github.com/kfet/fir/pkg/osc7577"
 	"github.com/kfet/fir/pkg/resources"
 	"github.com/kfet/fir/pkg/resources/clipboard"
 	"github.com/kfet/fir/pkg/session"
@@ -557,6 +558,9 @@ func (m *InteractiveMode) handleCtrlZ() {
 	if err == nil {
 		_ = p.Signal(suspendSignal())
 	}
+	// Continued: another program may have replaced our resume record.
+	m.resume.Reset()
+	m.ui.RequestRender(false)
 }
 
 func (m *InteractiveMode) handleClipboardImagePaste() {
@@ -1326,6 +1330,10 @@ func (m *InteractiveMode) ReexecIfRequested() {
 	// Exec drops the bash tool's background-job registry; kill the jobs
 	// now so they cannot outlive any session that could still reap them.
 	tools.KillBackgroundJobs()
+	// The new process reports its own resume command; hand the token back.
+	if m.resumeToken != "" {
+		_ = os.Setenv(osc7577.EnvToken, m.resumeToken)
+	}
 	reexec.Exec(m.reexecBinary, m.reexecArgs)
 	// Exec never returns on success. If we get here, it failed.
 	fmt.Fprintf(os.Stderr, "reexec failed: exec %s\n", m.reexecBinary)

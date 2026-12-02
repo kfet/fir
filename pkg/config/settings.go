@@ -110,6 +110,9 @@ type Settings struct {
 	ShellCommandPrefix   string                 `json:"shellCommandPrefix,omitempty"`
 	CollapseChangelog    *bool                  `json:"collapseChangelog,omitempty"`
 	TurnCache1h          *bool                  `json:"turnCache1h,omitempty"`
+	// TerminalResume reports the resume command to terminals that support
+	// OSC 7577 (OSC7577_TOKEN set). Default: true.
+	TerminalResume *bool `json:"terminalResume,omitempty"`
 	// AutoUpdate installs a new fir release in the background once it is a
 	// day old; fir never restarts itself. Default: true.
 	AutoUpdate                *bool                    `json:"autoUpdate,omitempty"`
@@ -166,6 +169,7 @@ func deepMergeSettings(base, overrides Settings) Settings {
 	mergeBool(&r.HideThinkingBlock, overrides.HideThinkingBlock)
 	mergeBool(&r.CollapseChangelog, overrides.CollapseChangelog)
 	mergeBool(&r.TurnCache1h, overrides.TurnCache1h)
+	mergeBool(&r.TerminalResume, overrides.TerminalResume)
 	mergeBool(&r.AutoUpdate, overrides.AutoUpdate)
 	mergeBool(&r.EnableSkillCommands, overrides.EnableSkillCommands)
 	mergeBool(&r.EnableSysExtensions, overrides.EnableSysExtensions)
@@ -996,6 +1000,14 @@ func (sm *SettingsManager) GetAutoUpdate() bool {
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
 	return boolDefault(sm.settings.AutoUpdate, true)
+}
+
+// GetTerminalResume reports whether the TUI reports its resume command via
+// OSC 7577. Default: true.
+func (sm *SettingsManager) GetTerminalResume() bool {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return boolDefault(sm.settings.TerminalResume, true)
 }
 
 // GetTurnCache1h reports whether interactive sessions write each turn's user

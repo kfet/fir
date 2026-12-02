@@ -26,6 +26,7 @@ import (
 	acpmode "github.com/kfet/fir/pkg/modes/acp"
 	interactive "github.com/kfet/fir/pkg/modes/interactive"
 	printmode "github.com/kfet/fir/pkg/modes/print"
+	"github.com/kfet/fir/pkg/osc7577"
 	firpkg "github.com/kfet/fir/pkg/pkg"
 	"github.com/kfet/fir/pkg/resources"
 	"github.com/kfet/fir/pkg/session"
@@ -1232,6 +1233,9 @@ func runInteractiveMode(args *Args, noticeCh <-chan update.Notice) error {
 	// MCP servers connect during setup, before the TUI exists; they must
 	// already learn that fir can elicit. The TUI answers once it is built.
 	args.mcpElicit = &mcp.LateElicit{}
+	// Take the OSC 7577 token before anything spawns children: fir reports
+	// its own resume command, so tools, extensions and MCP servers must not.
+	resumeToken := osc7577.TakeToken()
 	setup, err := setupSession(args, true)
 	if err != nil {
 		return err
@@ -1303,11 +1307,12 @@ func runInteractiveMode(args *Args, noticeCh <-chan update.Notice) error {
 			AgentDir:        setup.agentDir,
 			// Late-bound: /mcp reload may create the manager when none
 			// existed at startup, so never capture the pointer's value here.
-			MCPStatus:  mcpStatusFunc(&setup.mcpManager),
-			MCPDetails: mcpDetailsFunc(&setup.mcpManager),
-			MCPReload:  mcpReloadFunc(&setup.mcpManager, setup.result.Session, setup.cwd, args, &onNewMCPManager),
-			MCPLogin:   mcpLoginFunc(&setup.mcpManager),
-			MCPLogout:  mcpLogoutFunc(&setup.mcpManager),
+			MCPStatus:   mcpStatusFunc(&setup.mcpManager),
+			MCPDetails:  mcpDetailsFunc(&setup.mcpManager),
+			MCPReload:   mcpReloadFunc(&setup.mcpManager, setup.result.Session, setup.cwd, args, &onNewMCPManager),
+			MCPLogin:    mcpLoginFunc(&setup.mcpManager),
+			MCPLogout:   mcpLogoutFunc(&setup.mcpManager),
+			ResumeToken: resumeToken,
 		},
 	)
 	interactive.SetVersion(version)

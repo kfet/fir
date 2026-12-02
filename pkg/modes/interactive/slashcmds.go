@@ -56,7 +56,7 @@ func newCommandRegistry() *slashcmd.Registry {
 		m.handleDequeueCommand(arg)
 	}))
 	r.Bind("plan", tuiOnly(func(m *InteractiveMode, _ string) { m.handlePlanCommand() }))
-	r.Bind("quit", tuiOnly(func(m *InteractiveMode, _ string) { m.Shutdown() }))
+	r.Bind("quit", tuiOnly(func(m *InteractiveMode, _ string) { m.quit() }))
 	return r
 }
 
