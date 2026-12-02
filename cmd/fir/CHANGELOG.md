@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.78.0] - 2026-12-02
+
 ### Added
 - TUI reports `fir --resume <session>` to terminals supporting the OSC 7577 Program Resume Protocol (draft v0.5) when `OSC7577_TOKEN` is set; clears on /quit or Ctrl+D; `terminalResume: false` disables.
+
+### Changed
+- **Model catalog regenerated**: added `amazon-bedrock/global.amazon.ergo-1.0`, `amazon-bedrock/us.amazon.ergo-1.0`, `huggingface/Amazon-FMR/Ergo`, `opencode-go/beam-contributor` (+5 on aggregators); removed `opencode-go/beam-free`, `opencode/beam-free` (+7 on aggregators); 26 model(s) with changed pricing/limits.
 
 ## [1.77.0] - 2026-12-01
 
