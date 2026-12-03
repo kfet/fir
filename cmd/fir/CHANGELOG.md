@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- `release` skill notes that Dependabot PRs may be open (`gh pr list`).
+
 ## [1.81.0] - 2026-12-02
 
 ### Added
