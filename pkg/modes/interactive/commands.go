@@ -692,7 +692,11 @@ func (m *InteractiveMode) startNewSession(initialPrompt, prependContext string, 
 		}
 		// Anything queued while the aborted turn unwound.
 		queued = append(queued, m.session.TakeQueuedMessages()...)
-		_, err := m.session.NewSessionCmd()
+		newSession := m.session.NewSessionCmd
+		if preserveTranscript { // handoff: same agent, keep its name
+			newSession = m.session.HandoffNewSession
+		}
+		_, err := newSession()
 		if err != nil {
 			m.showWarning(fmt.Sprintf("Failed to create new session: %s", err))
 			return

@@ -170,6 +170,9 @@ type SessionListInfo struct {
 // NewSessionOptions configures session creation.
 type NewSessionOptions struct {
 	ParentSession string
+	// ID, when set, is used as the new session's id instead of a fresh
+	// uuid. A handoff picks it first so the old transcript can name it.
+	ID string
 }
 
 // --- SessionStore ---
@@ -437,6 +440,9 @@ func (ss *SessionStore) NewSession(opts *NewSessionOptions) string {
 
 func (ss *SessionStore) newSession(opts *NewSessionOptions) string {
 	ss.sessionID = uuid.New().String()
+	if opts != nil && opts.ID != "" {
+		ss.sessionID = opts.ID
+	}
 	ts := time.Now().UTC().Format(time.RFC3339Nano)
 
 	ss.header = &SessionHeader{

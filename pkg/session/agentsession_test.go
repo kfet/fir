@@ -3620,3 +3620,56 @@ func TestSideQuery_EmptyMessagesIsContextFree(t *testing.T) {
 		t.Fatalf("expected only the question, got %d messages", len(capturedMsgs))
 	}
 }
+
+// A handoff continues the same agent: the fresh transcript keeps the name so
+// fir observe / fir send by name reach the live session, not the old one.
+func TestAgentSession_HandoffNewSession_KeepsName(t *testing.T) {
+	session, _ := newTestAgentSession(t)
+	defer session.Close()
+	session.SetSessionName("mac-vm-spike")
+	oldFile := session.SessionStore.GetSessionFile()
+	if _, err := session.HandoffNewSession(); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.SessionStore.GetSessionFile(); got == oldFile {
+		t.Fatalf("expected a new session file, still %s", got)
+	}
+	if got := session.GetSessionName(); got != "mac-vm-spike" {
+		t.Fatalf("name after handoff = %q, want mac-vm-spike", got)
+	}
+}
+
+func TestAgentSession_HandoffNewSession_LinksOldTranscript(t *testing.T) {
+	session, _ := newTestAgentSession(t)
+	defer session.Close()
+	session.SessionStore.AppendAIMessage(ai.NewUserMsg("hi", 0))
+	session.SessionStore.AppendAIMessage(ai.NewAssistantMsg(ai.AssistantMessage{}))
+	oldFile := session.SessionStore.GetSessionFile()
+	if _, err := session.HandoffNewSession(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(oldFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"toSession":"` + session.SessionStore.GetSessionID() + `"`
+	if !strings.Contains(string(b), `"customType":"handoff"`) || !strings.Contains(string(b), want) {
+		t.Fatalf("old transcript lacks handoff link %s:\n%s", want, b)
+	}
+}
+
+func TestAgentSession_HandoffNewSession_EmptyTranscriptNoEntry(t *testing.T) {
+	session, _ := newTestAgentSession(t)
+	defer session.Close()
+	if _, err := session.HandoffNewSession(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.HandoffNewSession(); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range session.SessionStore.GetEntries() {
+		if e.CustomType == HandoffEntryType {
+			t.Fatal("handoff entry written into an empty transcript")
+		}
+	}
+}
