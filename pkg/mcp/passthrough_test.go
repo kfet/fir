@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/kfet/fir/pkg/mcp/mcptest"
@@ -53,7 +54,8 @@ func TestPassthrough_ResultDetails(t *testing.T) {
 	assert.Equal(t, "ui", pt["server"])
 	assert.Equal(t, mcptest.UIToolName, pt["tool"])
 	assert.Equal(t, "result-meta", pt["_meta"].(map[string]any)["demo"])
-	assert.Equal(t, map[string]any{"n": 3.0}, pt["structuredContent"])
+	// go-sdk >= v1.9.0 decodes structuredContent with UseNumber.
+	assert.Equal(t, map[string]any{"n": json.Number("3")}, pt["structuredContent"])
 
 	resources, ok := pt["resources"].([]any)
 	require.True(t, ok)

@@ -1,0 +1,41 @@
+name: dependabot-automerge
+
+# Turn on auto-merge for Dependabot PRs. GitHub then merges only once the
+# base branch's rules (required status checks, reviews) pass. If the base
+# branch has no required status check, nothing gates the merge, so this
+# workflow refuses to enable auto-merge rather than merge blindly.
+
+on: pull_request_target
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: require a status-check gate on the base branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          n=$(gh api "repos/$REPO/rules/branches/$BASE" --jq '[.[] | select(.type == "required_status_checks")] | length' 2>/dev/null) || n=0
+          if [ "$n" = "0" ]; then
+            n=$(gh api "repos/$REPO/branches/$BASE/protection/required_status_checks" --jq '(.contexts + [.checks[].context]) | unique | length' 2>/dev/null) || n=0
+          fi
+          if [ "$n" = "0" ]; then
+            echo "::error::$BASE has no required status checks; refusing to enable auto-merge"
+            exit 1
+          fi
+      - name: enable auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
