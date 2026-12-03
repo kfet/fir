@@ -89,7 +89,7 @@ func TestWithHeaders_SameOriginOnlyAndClientWins(t *testing.T) {
 	}))
 	defer other.Close()
 
-	hc := withHeaders(nil, ServerConfig{URL: srv.URL + "/mcp", Headers: map[string]string{"X-Tenant": "t", "Accept": "configured"}})
+	hc := mcpHTTPClient(nil, ServerConfig{URL: srv.URL + "/mcp", Headers: map[string]string{"X-Tenant": "t", "Accept": "configured"}})
 	require.NotNil(t, hc)
 
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/mcp", nil)
@@ -110,13 +110,13 @@ func TestWithHeaders_SameOriginOnlyAndClientWins(t *testing.T) {
 		http.Redirect(w, r, other.URL, http.StatusFound)
 	}))
 	defer redir.Close()
-	hc = withHeaders(nil, ServerConfig{URL: redir.URL, Headers: map[string]string{"X-Tenant": "t"}})
+	hc = mcpHTTPClient(nil, ServerConfig{URL: redir.URL, Headers: map[string]string{"X-Tenant": "t"}})
 	resp, err = hc.Get(redir.URL)
 	require.NoError(t, err)
 	resp.Body.Close()
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
 
-	assert.Nil(t, withHeaders(nil, ServerConfig{URL: srv.URL}), "no headers keeps the default client")
+	assert.Nil(t, mcpHTTPClient(nil, ServerConfig{URL: srv.URL}).CheckRedirect, "no auth, no headers keeps the default redirect policy")
 	assert.True(t, strings.HasSuffix(originOf(mustURL(t, "https://example.com/x")), ":443"))
 	assert.Equal(t, originOf(mustURL(t, "https://example.com/x")), originOf(mustURL(t, "https://example.com:443/y")))
 }
