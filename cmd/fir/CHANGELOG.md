@@ -2,14 +2,21 @@
 
 ## [Unreleased]
 
+## [1.81.0] - 2026-12-02
+
 ### Added
 
 - Dependabot config (Go modules weekly, grouped; GitHub Actions monthly; 14-day cooldown) and a workflow that enables auto-merge on Dependabot PRs only when the base branch has required status checks.
-- MCP HTTP transports retry HTTP 429 (and 503 with Retry-After), honouring Retry-After, so a rate-limited `server/discover` no longer falls back to `initialize`.
-- MCP SSE/Streamable HTTP clients are now built from one ordered RoundTripper middleware chain (retry → headers → OAuth).
 
 ### Changed
 - Bump `github.com/modelcontextprotocol/go-sdk` to v1.9.0.
+
+## [1.80.0] - 2026-12-02
+
+### Added
+
+- MCP HTTP transports retry HTTP 429 (and 503 with Retry-After), honouring Retry-After, so a rate-limited `server/discover` no longer falls back to `initialize`.
+- MCP SSE/Streamable HTTP clients are now built from one ordered RoundTripper middleware chain (retry → headers → OAuth).
 
 ## [1.79.0] - 2026-12-02
 
