@@ -78,6 +78,7 @@ step 1); that line alone is not grounds for a minor bump either.
 - **Uncommitted changes**: Always check `git status` before committing. All release-related and pending changes should be included in the release commit.
 - **Avoid interactive git**: Always pass `-m` to `git tag -a` and `git commit`. Git may try to open vim/nano, which fails in non-interactive environments.
 - **Moving tags**: If you need to move a tag after an additional commit, use `git tag -d vVERSION` then re-create it.
+- **Dependabot PRs**: some may be open, e.g. a dependency bump that auto-merge could not land because CI failed. `gh pr list` shows them.
 
 ## Publishing
 
