@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- `self_handoff` keeps the session name, so `fir observe`/`fir send` by name reach the new session. The old transcript ends with a `handoff` entry naming the new session id, and the new header's `parentSession` points at the old file.
+
 ### Changed
 - `release` skill notes that Dependabot PRs may be open (`gh pr list`).
 

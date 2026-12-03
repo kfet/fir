@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/kfet/agent"
 	"github.com/kfet/agent/tools"
 	"github.com/kfet/ai/overflow"
@@ -1557,7 +1558,11 @@ func (s *AgentSession) GetSessionName() string {
 
 // NewSession creates a new session.
 func (s *AgentSession) NewSessionCmd() (bool, error) {
-	s.SessionStore.NewSession(nil)
+	return s.newSession(nil)
+}
+
+func (s *AgentSession) newSession(opts *store.NewSessionOptions) (bool, error) {
+	s.SessionStore.NewSession(opts)
 	s.Agent.ReplaceMessages(nil)
 	s.sections.reset()
 	s.sessionDate = time.Now().Format("2006-01-02")
@@ -1577,6 +1582,36 @@ func (s *AgentSession) NewSessionCmd() (bool, error) {
 		SessionName: "",
 	})
 	return true, nil
+}
+
+// HandoffEntryType is the custom entry type that ends a transcript which
+// handed off; its data is {"toSession": <new session id>}.
+const HandoffEntryType = "handoff"
+
+// HandoffNewSession starts a fresh transcript like NewSessionCmd but keeps
+// the session name. A handoff continues the same agent, so tools that find
+// it by name (fir observe, fir send, observe_session) must still resolve to
+// the live transcript, not the abandoned one.
+//
+// The two transcripts are linked: the old one ends with a "handoff" entry
+// naming the new session, and the new header's parentSession is the old
+// file. So the aborted turn at the end of the old transcript reads as a
+// handoff, not a failure.
+func (s *AgentSession) HandoffNewSession() (bool, error) {
+	name := s.GetSessionName()
+	oldFile := s.SessionStore.GetSessionFile()
+	newID := uuid.New().String()
+	// An empty transcript (turn 0, or a chained handoff) gets no entry:
+	// appending would create a file for it.
+	if s.SessionStore.GetLeafID() != "" {
+		data, _ := json.Marshal(map[string]string{"toSession": newID})
+		s.SessionStore.AppendCustomEntry(HandoffEntryType, data)
+	}
+	ok, err := s.newSession(&store.NewSessionOptions{ID: newID, ParentSession: oldFile})
+	if err == nil && name != "" {
+		s.SetSessionName(name)
+	}
+	return ok, err
 }
 
 // SwitchSession switches to a different session file. If the session is locked

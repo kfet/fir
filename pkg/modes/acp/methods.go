@@ -308,7 +308,7 @@ func (pa *firAgent) runPendingHandoffs(sessionID string, entry *firSession) {
 		// The bridge took the queues before aborting; pick up anything
 		// queued while the aborted turn unwound too.
 		carried := append(req.Carried, entry.session.TakeQueuedMessages()...)
-		if _, err := entry.session.NewSessionCmd(); err != nil {
+		if _, err := entry.session.HandoffNewSession(); err != nil {
 			pa.sendAgentMessage(sessionID, fmt.Sprintf("Handoff failed: could not start a new session: %v", err))
 			return
 		}
