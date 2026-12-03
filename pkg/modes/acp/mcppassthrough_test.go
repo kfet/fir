@@ -138,7 +138,7 @@ func TestHandleEvent_MCPToolPassthrough(t *testing.T) {
 	if rm, _ := end["resultMeta"].(map[string]any); rm["demo"] != "result-meta" {
 		t.Errorf("resultMeta = %v", end["resultMeta"])
 	}
-	if sc, _ := end["structuredContent"].(map[string]any); sc["n"] != 2.0 {
+	if sc, _ := end["structuredContent"].(map[string]any); sc["n"] != json.Number("2") { // go-sdk >= v1.9.0 uses UseNumber
 		t.Errorf("structuredContent = %v", end["structuredContent"])
 	}
 
