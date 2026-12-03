@@ -1261,7 +1261,7 @@ func (t *oauthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 // credential was minted for. net/http's own "strip Authorization on
 // cross-host redirect" protection runs *above* the transport, so without this
 // check a redirected request would arrive here and be re-stamped with the
-// bearer for whatever host it now points at. authHTTPClient also refuses to
+// bearer for whatever host it now points at. mcpHTTPClient also refuses to
 // follow redirects; this is the second lock on the same door.
 func (t *oauthRoundTripper) send(req *http.Request, token string) (*http.Response, error) {
 	r := req.Clone(req.Context())
@@ -1287,26 +1287,6 @@ func drainAndClose(resp *http.Response) {
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	_ = resp.Body.Close()
-}
-
-// authHTTPClient builds the *http.Client an HTTP MCP transport should use.
-// Returns nil when the server needs no auth handling, which leaves the SDK's
-// default client in place.
-func authHTTPClient(sa *serverAuth) *http.Client {
-	if sa == nil {
-		return nil
-	}
-	return &http.Client{
-		// No Timeout: streamable/SSE transports hold long-lived responses, and
-		// http.Client.Timeout covers the whole body read, not just the headers.
-		Transport: &oauthRoundTripper{base: http.DefaultTransport, sa: sa},
-		// The MCP data path has no legitimate redirect. Following one would
-		// re-issue the request (bearer token and all) against a location the
-		// server chose; returning the 30x instead makes the SDK fail loudly.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
 }
 
 // newCredentialStore adapts an auth.AuthStorage for MCP credential storage.

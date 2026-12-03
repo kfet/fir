@@ -668,7 +668,7 @@ func (m *Manager) createTransport(name string, cfg ServerConfig) (sdk.Transport,
 		if err != nil {
 			return nil, err
 		}
-		return &sdk.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: withHeaders(authHTTPClient(sa), cfg)}, nil
+		return &sdk.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: mcpHTTPClient(sa, cfg)}, nil
 	case "streamable":
 		if cfg.URL == "" {
 			return nil, fmt.Errorf("url is required for streamable transport")
@@ -677,7 +677,7 @@ func (m *Manager) createTransport(name string, cfg ServerConfig) (sdk.Transport,
 		if err != nil {
 			return nil, err
 		}
-		return &sdk.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: withHeaders(authHTTPClient(sa), cfg)}, nil
+		return &sdk.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: mcpHTTPClient(sa, cfg)}, nil
 	default: // "stdio" or ""
 		if cfg.Transport != "" && cfg.Transport != "stdio" {
 			return nil, fmt.Errorf("unsupported transport %q; valid values: stdio, sse, streamable", cfg.Transport)

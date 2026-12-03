@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- MCP HTTP transports retry HTTP 429 (and 503 with Retry-After), honouring Retry-After, so a rate-limited `server/discover` no longer falls back to `initialize`.
+- MCP SSE/Streamable HTTP clients are now built from one ordered RoundTripper middleware chain (retry → headers → OAuth).
+
 ## [1.79.0] - 2026-12-02
 
 ### Added
