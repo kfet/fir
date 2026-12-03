@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.80.0] - 2026-12-02
+
 ### Added
 
 - MCP HTTP transports retry HTTP 429 (and 503 with Retry-After), honouring Retry-After, so a rate-limited `server/discover` no longer falls back to `initialize`.
