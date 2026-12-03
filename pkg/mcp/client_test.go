@@ -361,6 +361,7 @@ func TestManager_ToolListChanged(t *testing.T) {
 		},
 	)
 
+	acked := listenAcked(server)
 	mgr := NewManager(map[string]ServerConfig{"srv": {}}, false)
 	mgr.dialFn = inMemoryDial(t, server)
 
@@ -378,6 +379,13 @@ func TestManager_ToolListChanged(t *testing.T) {
 		assert.Equal(t, "mcp__srv__first_tool", tools[0].Name)
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for initial connection")
+	}
+	// subscriptions/listen runs asynchronously after connect; a change made
+	// before the server acknowledges it is never notified.
+	select {
+	case <-acked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("timeout waiting for subscriptions/acknowledged")
 	}
 
 	// Adding a tool after connection sends a tool-list-changed notification.
@@ -1251,4 +1259,21 @@ func TestCommandTransport_SetsTerminateDuration(t *testing.T) {
 	if ct.TerminateDuration != 750*time.Millisecond {
 		t.Errorf("TerminateDuration = %v, want 750ms", ct.TerminateDuration)
 	}
+}
+
+// listenAcked returns a channel closed once server sends
+// notifications/subscriptions/acknowledged.
+func listenAcked(server *sdk.Server) <-chan struct{} {
+	ch := make(chan struct{})
+	var once sync.Once
+	server.AddSendingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			res, err := next(ctx, method, req)
+			if method == "notifications/subscriptions/acknowledged" {
+				once.Do(func() { close(ch) })
+			}
+			return res, err
+		}
+	})
+	return ch
 }
