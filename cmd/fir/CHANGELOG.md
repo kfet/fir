@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.82.0] - 2026-12-06
+
 ### Added
 - MCP OAuth automatic relogin: when a refresh token is rejected and a drop-box or device flow is available, fir starts the login itself and shows its link and user code in server health (`login_url`, `user_code`), the agent's MCP section and a TUI notice. One per server, no retry loop; opt out with `auth.autoRelogin: false`.
 - MCP OAuth device flow (RFC 8628) when the authorization server advertises `device_authorization_endpoint`. Login order: refresh → drop-box → device flow → loopback + paste.
@@ -10,6 +12,7 @@
 - `rex-driver` builtin skill: `rx-*` helpers with tmux-driver's contract for the Rex terminal multiplexer (run, send, keys, capture, wait, program status), falling back to tmux-driver when `rex` is absent.
 
 ### Changed
+- Model catalog regenerated: removed `opencode-go/hy4-preview`; openrouter `baidu/ernie-5.5-flash-preview` lost its `:free` suffix; changed pricing/limits — huggingface: Qwen3-Coder-480B-A35B-Instruct, Qwen3.5-9B, MiMo-V2.6-Flash-RL, DeepSeek-V4.1-Flash-1017, gpt-oss-120b; openrouter: deepseek-v4-pro-0813, gemma-4-26b-a4b-it, minimax-m3.1-flash, qwen3.6-35b-a3b, +2 more.
 - MCP OAuth drop-box discovery reads the generic metadata field `oauth_drop_endpoint` and polls with `OAuth-Drop-Secret`; the legacy `agentbox_oauth_drop_endpoint` field and `Agentbox-Drop-Secret` header still work.
 
 ## [1.81.2] - 2026-12-06
