@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- TUI reports its state to terminals with OSC 7501 (Program Status Protocol): `working` during a turn, `done` after it, `error` on failure, `idle` at the prompt or after an abort; the record is cleared on exit. Rex shows it in tabs and its session picker. Setting `terminalStatus` (default true). Records never carry prompt text. tmux drops the sequence; run fir directly in the Rex pane.
+- `rex-driver` builtin skill: `rx-*` helpers with tmux-driver's contract for the Rex terminal multiplexer (run, send, keys, capture, wait, program status), falling back to tmux-driver when `rex` is absent.
+
 ## [1.81.2] - 2026-12-06
 
 ### Fixed

@@ -41,6 +41,7 @@ func TestLoadBuiltinSkills_ReturnsExpectedSkills(t *testing.T) {
 		"ship-it":             false,
 		"ship-wt":             false,
 		"skill-creator":       false,
+		"rex-driver":          false,
 		"tmux-driver":         false,
 		"tmux-observer":       false,
 		"wrap-up":             false,

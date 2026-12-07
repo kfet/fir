@@ -20,6 +20,7 @@ import (
 	"github.com/kfet/fir/pkg/mcp"
 	"github.com/kfet/fir/pkg/modes/interactive/components"
 	itheme "github.com/kfet/fir/pkg/modes/interactive/theme"
+	"github.com/kfet/fir/pkg/osc7501"
 	"github.com/kfet/fir/pkg/osc7577"
 	"github.com/kfet/fir/pkg/resources"
 	"github.com/kfet/fir/pkg/resources/clipboard"
@@ -189,6 +190,7 @@ type InteractiveMode struct {
 
 	resumeToken string
 	resume      *osc7577.Reporter
+	status      *osc7501.Reporter
 	userQuit    atomic.Bool
 }
 
@@ -540,6 +542,7 @@ func (m *InteractiveMode) Init() error {
 	term := tui.NewProcessTerminal()
 	m.ui = tui.NewTUI(term, false)
 	m.setupResume()
+	m.setupStatus()
 
 	// Create header with keybinding hints
 	t := itheme.GetTheme()
@@ -809,6 +812,8 @@ func (m *InteractiveMode) shutdown() {
 	if m.userQuit.Load() {
 		m.resume.Clear()
 	}
+	// The terminal is still ours after ui.Stop, so the clear reaches it.
+	m.status.Close()
 }
 
 // Send pushes a message into the running UI event loop. Safe to call from any

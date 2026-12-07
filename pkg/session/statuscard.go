@@ -92,6 +92,10 @@ func (s *AgentSession) abortPending() bool {
 	return s.status.abortedRun == run
 }
 
+// AbortRequested reports whether Abort was called on the current (or just
+// ended) run, so callers can tell a user cancel from a failure.
+func (s *AgentSession) AbortRequested() bool { return s.abortPending() }
+
 // initStatus publishes the initial card for a freshly constructed session.
 func (s *AgentSession) initStatus() {
 	s.status.mu.Lock()

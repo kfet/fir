@@ -850,6 +850,7 @@ All fields are optional. Nested objects merge recursively; arrays and primitives
   "collapseChangelog": false,            // Collapse changelog on startup
   "autoUpdate": true,                    // install new releases in the background after a 24h cool-down; never restarts (env FIR_NO_AUTO_UPDATE=1 disables)
   "terminalResume": true,                // TUI: report `fir --resume <session>` to OSC 7577 terminals (needs OSC7577_TOKEN; skipped in tmux)
+  "terminalStatus": true,                // TUI: report working / done / idle / error via OSC 7501 (Program Status Protocol; Rex shows it in tabs and the session picker)
   "turnCache1h": true,                   // Anthropic: cache each turn's user message for 1h (TUI/ACP; env FIR_TURN_CACHE_1H=0/1 overrides)
   "doubleEscapeAction": "tree",          // "tree" or "quit"
   "autocompleteMaxVisible": 5,           // Max autocomplete suggestions shown

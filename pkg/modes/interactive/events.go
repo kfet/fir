@@ -14,6 +14,7 @@ import (
 	firlog "github.com/kfet/fir/pkg/log"
 	"github.com/kfet/fir/pkg/modes/interactive/components"
 	itheme "github.com/kfet/fir/pkg/modes/interactive/theme"
+	"github.com/kfet/fir/pkg/osc7501"
 	"github.com/kfet/fir/pkg/resources"
 	"github.com/kfet/fir/pkg/sections"
 	"github.com/kfet/fir/pkg/session"
@@ -211,6 +212,7 @@ func (m *InteractiveMode) handleEvent(event session.AgentSessionEvent) {
 	switch ae.Type {
 	case agent.EventAgentStart:
 		m.onAgentStart()
+		m.setStatus(osc7501.Report{State: osc7501.Working})
 	case agent.EventMessageStart:
 		m.onMessageStart(ae)
 	case agent.EventMessageUpdate:
@@ -225,6 +227,7 @@ func (m *InteractiveMode) handleEvent(event session.AgentSessionEvent) {
 		m.onToolExecEnd(ae)
 	case agent.EventAgentEnd:
 		m.onAgentEnd()
+		m.setStatus(turnEndStatus(ae.Messages, m.session.AbortRequested()))
 	case agent.EventStreamRetry:
 		m.showStatus(itheme.GetTheme().MutedTimestamp(time.Now()) + fmt.Sprintf("Stream error (mid-tool-call): retrying — attempt %d", ae.RetryAttempt))
 	case agent.EventAutoResume:
