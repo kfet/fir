@@ -174,10 +174,13 @@ type serverAuth struct {
 	// notify, when set, is called (in its own goroutine) whenever
 	// lastRequired changes. Set once by Manager.serverAuthFor before use.
 	notify func()
-	// dropEndpoint caches the drop-box endpoint advertised by dropIssuer,
-	// this server's credential issuer. Guarded by mu. See oauth_drop.go.
-	dropEndpoint string
-	dropIssuer   string
+	// dropMeta caches the metadata extras of dropIssuer, this server's
+	// credential issuer, for drop-box lookups. Guarded by mu. See
+	// oauth_drop.go.
+	dropMeta   metaExtras
+	dropIssuer string
+	// relogin tracks the automatic relogin; see autologin.go.
+	relogin reloginState
 }
 
 // reasonNoCredential is the AuthRequiredError reason for a server that has
@@ -492,7 +495,11 @@ func (sa *serverAuth) handleUnauthorized(ctx context.Context, headers []string, 
 		// The authorization server rejected the refresh token (refreshLocked
 		// has deleted it from storage), or the stored credential is gone: a
 		// full re-login is the only way back.
-		return "", sa.requireLoginLocked("stored credentials are no longer valid", err)
+		ar := sa.requireLoginLocked("stored credentials are no longer valid", err)
+		if isRefreshRejected(err) {
+			sa.markRejected()
+		}
+		return "", ar
 	}
 
 	reason := reasonNoCredential
@@ -818,9 +825,30 @@ func (sa *serverAuth) probeChallenge(ctx context.Context) {
 // loginInFlight and fails them fast with a "login in progress" error rather
 // than letting them sit on the lock until their deadlines expire.
 //
-// drops, when non-nil, finds a drop-box on another server for Case A logins
-// (see oauth_drop.go).
-func (sa *serverAuth) Login(ctx context.Context, ui pinoauth.LoginCallbacks, drops dropAccessFunc) error {
+// loginOptions tune one Login.
+type loginOptions struct {
+	// drops, when non-nil, finds a drop-box on another server for Case A
+	// logins (see oauth_drop.go).
+	drops dropAccessFunc
+	// noPaste restricts the login to paths that finish without the user
+	// pasting anything back (drop-box, device flow); without one, Login
+	// fails with errNoPastePath before showing anything.
+	noPaste bool
+	// onLink, when set, receives the link and (device flow) user code
+	// alongside ui.OnAuth.
+	onLink func(link, userCode string)
+}
+
+// errNoPastePath reports that a noPaste login found neither a drop-box nor a
+// device authorization endpoint.
+var errNoPastePath = errors.New("no login path that finishes without pasting")
+
+// Login order: a stored refresh token; then a drop-box (an ordinary
+// authorization-code login whose redirect lands somewhere fir can poll, so
+// it works with any client registration); then the device flow (no redirect,
+// but the user types a code); then the loopback listener plus paste, the only
+// path that needs the browser on this host or a pasted URL.
+func (sa *serverAuth) Login(ctx context.Context, ui pinoauth.LoginCallbacks, opts loginOptions) error {
 	if err := sa.mu.lockCtx(ctx); err != nil {
 		return fmt.Errorf("MCP server %q login: %w", sa.name, err)
 	}
@@ -828,10 +856,11 @@ func (sa *serverAuth) Login(ctx context.Context, ui pinoauth.LoginCallbacks, dro
 	sa.loginInFlight.Store(true)
 	defer sa.loginInFlight.Store(false)
 	sa.pending = nil
-	err := sa.loginLocked(ctx, ui, drops)
+	err := sa.loginLocked(ctx, ui, opts)
 	if err != nil {
 		return fmt.Errorf("MCP server %q login: %w", sa.name, err)
 	}
+	sa.relogin.eligible.Store(false)
 	sa.setLastRequired(nil)
 	return nil
 }
@@ -878,7 +907,7 @@ var reserveLoopbackPort = func() (int, error) {
 const envRedirectBase = "FIR_MCP_OAUTH_REDIRECT_BASE"
 
 // proxiedCallbackTarget derives a callback target from a proxy base URL such
-// as "https://box.example/.agentbox/oauth-cb": it reserves a free loopback
+// as "https://box.example/oauth-cb": it reserves a free loopback
 // port P and returns "<base>/P/callback", whose path the listener on
 // 127.0.0.1:P serves. The proxy forwards that path unchanged. The port is
 // released before the callback server rebinds it — the same unavoidable race
@@ -932,7 +961,7 @@ func (sa *serverAuth) startCallbackServer(ctx context.Context, state string) (*h
 	}
 }
 
-func (sa *serverAuth) loginLocked(ctx context.Context, ui pinoauth.LoginCallbacks, drops dropAccessFunc) error {
+func (sa *serverAuth) loginLocked(ctx context.Context, ui pinoauth.LoginCallbacks, opts loginOptions) error {
 	// Refresh first: a stored refresh token that still works needs no browser.
 	sa.ensureLoadedLocked()
 	if sa.cred != nil && sa.cred.Token != nil && sa.cred.Token.RefreshToken != "" {
@@ -987,15 +1016,16 @@ func (sa *serverAuth) loginLocked(ctx context.Context, ui pinoauth.LoginCallback
 		return nil
 	}
 
+	asmX := fetchMetaExtras(ctx, sa.hc, asmURL)
 	var (
 		redirectURI string
 		resultCh    <-chan *pinoauth.CallbackResult
 		dropErr     error
 		dropped     bool
 	)
-	if slot := sa.openDropSlot(ctx, asm, asmURL, prmURL, state, drops); slot != nil {
+	if slot := sa.openDropSlot(ctx, asm, asmX, prmURL, state, opts.drops); slot != nil {
 		if err := register(slot.redirectURI()); err != nil {
-			firlog.Debug("mcp oauth: registration rejected the drop-box redirect; using loopback",
+			firlog.Debug("mcp oauth: registration rejected the drop-box redirect",
 				"server", sa.name, "err", err)
 		} else {
 			ch := make(chan *pinoauth.CallbackResult, 1)
@@ -1003,71 +1033,45 @@ func (sa *serverAuth) loginLocked(ctx context.Context, ui pinoauth.LoginCallback
 			redirectURI, resultCh, dropped = slot.redirectURI(), ch, true
 		}
 	}
-	if resultCh == nil {
-		// Bind the loopback listener before registration, which registers
-		// its redirect URI verbatim.
-		srv, ch, uri, err := sa.startCallbackServer(cbCtx, state)
+	var tok *pinoauth.Token
+	if resultCh == nil && asmX.device != "" {
+		dev, err := sa.startDeviceLogin(ctx, ui, asm, asmX.device, scope)
+		switch {
+		case err == nil:
+			if tok, err = dev.finish(ctx, ui, opts); err != nil {
+				return err
+			}
+			clientID, clientSecret = dev.clientID, dev.clientSecret
+		case opts.noPaste:
+			return err
+		default:
+			// A pre-registered client may not be allowed the device
+			// grant; the loopback login still works for it.
+			firlog.Debug("mcp oauth: device flow unavailable; using loopback", "server", sa.name, "err", err)
+		}
+	}
+	if tok == nil {
+		if resultCh == nil {
+			if opts.noPaste {
+				return errNoPastePath
+			}
+			// Bind the loopback listener before registration, which
+			// registers its redirect URI verbatim.
+			srv, ch, uri, err := sa.startCallbackServer(cbCtx, state)
+			if err != nil {
+				return err
+			}
+			defer srv.Close() //nolint:errcheck // best-effort; cbCtx cancel also closes it
+			if err := register(uri); err != nil {
+				return err
+			}
+			redirectURI, resultCh = uri, ch
+		}
+		t, err := sa.codeLogin(ctx, ui, opts, asm, clientID, clientSecret, redirectURI, state, scope, resultCh, dropped, &dropErr)
 		if err != nil {
 			return err
 		}
-		defer srv.Close() //nolint:errcheck // best-effort; cbCtx cancel also closes it
-		if err := register(uri); err != nil {
-			return err
-		}
-		redirectURI, resultCh = uri, ch
-	}
-
-	pkce := pinoauth.GeneratePKCE()
-	authURL, err := buildAuthorizeURL(asm.AuthorizationEndpoint, authorizeParams{
-		ClientID:    clientID,
-		RedirectURI: redirectURI,
-		State:       state,
-		Scope:       scope,
-		Resource:    sa.resource,
-		PKCE:        pkce,
-	})
-	if err != nil {
-		return err
-	}
-
-	if ui.OnAuth != nil {
-		ui.OnAuth(pinoauth.AuthInfo{
-			URL:          authURL,
-			Instructions: sa.instructions(redirectURI, dropped),
-		})
-	}
-	code, gotState, err := pinoauth.AwaitAuthCode(ctx, resultCh, ui.OnManualCodeInput, ui.OnDismissManualInput)
-	if err != nil {
-		if errors.Is(err, pinoauth.ErrCallbackClosed) && dropErr != nil {
-			err = dropErr
-		}
-		return fmt.Errorf("waiting for authorization code: %w", err)
-	}
-	// The loopback server validates state itself; a pasted or dropped code
-	// does not go through it, so validate here too. An empty state means the
-	// user pasted a bare code, which carries no state to check.
-	if gotState != "" && gotState != state {
-		return errors.New("authorization state mismatch")
-	}
-
-	progress(ui, "Exchanging authorization code…")
-	client := &pinoauth.Client{
-		TokenURL:     asm.TokenEndpoint,
-		ClientID:     clientID,
-		ClientSecret: clientSecret,
-		HTTPClient:   sa.tokenHTTPClient(),
-	}
-	tok, err := client.Exchange(ctx, pinoauth.ExchangeRequest{
-		Code:         code,
-		CodeVerifier: pkce.Verifier,
-		RedirectURI:  redirectURI,
-		Extra:        url.Values{"resource": []string{sa.resource}},
-	})
-	if err != nil {
-		return fmt.Errorf("token exchange: %w", err)
-	}
-	if tok.AccessToken == "" {
-		return errors.New("token endpoint returned no access_token")
+		tok = t
 	}
 	if tok.Scope == "" {
 		tok.Scope = scope
@@ -1093,32 +1097,163 @@ func (sa *serverAuth) loginLocked(ctx context.Context, ui pinoauth.LoginCallback
 	return nil
 }
 
-// openDropSlot picks a drop-box for this login, or returns nil to use the
-// loopback listener. A pinned redirect URI or FIR_MCP_OAUTH_REDIRECT_BASE
-// wins. Case B: the server's own metadata advertises a drop endpoint on the
-// authorization server's host, which accepts redirects under it without a
-// token. Case A: another logged-in server's drop-box, opened with its token;
-// it needs dynamic client registration.
-func (sa *serverAuth) openDropSlot(ctx context.Context, asm *oauthex.AuthServerMeta, asmURL, prmURL, state string, drops dropAccessFunc) *dropSlot {
+// codeLogin shows the authorization link, waits for the code (callback,
+// drop-box or paste) and exchanges it.
+func (sa *serverAuth) codeLogin(ctx context.Context, ui pinoauth.LoginCallbacks, opts loginOptions, asm *oauthex.AuthServerMeta,
+	clientID, clientSecret, redirectURI, state, scope string, resultCh <-chan *pinoauth.CallbackResult, dropped bool, dropErr *error) (*pinoauth.Token, error) {
+	pkce := pinoauth.GeneratePKCE()
+	authURL, err := buildAuthorizeURL(asm.AuthorizationEndpoint, authorizeParams{
+		ClientID:    clientID,
+		RedirectURI: redirectURI,
+		State:       state,
+		Scope:       scope,
+		Resource:    sa.resource,
+		PKCE:        pkce,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if opts.onLink != nil {
+		opts.onLink(authURL, "")
+	}
+	if ui.OnAuth != nil {
+		ui.OnAuth(pinoauth.AuthInfo{
+			URL:          authURL,
+			Instructions: sa.instructions(redirectURI, dropped),
+		})
+	}
+	manual := ui.OnManualCodeInput
+	if opts.noPaste {
+		manual = nil
+	}
+	code, gotState, err := pinoauth.AwaitAuthCode(ctx, resultCh, manual, ui.OnDismissManualInput)
+	if err != nil {
+		if errors.Is(err, pinoauth.ErrCallbackClosed) && *dropErr != nil {
+			err = *dropErr
+		}
+		return nil, fmt.Errorf("waiting for authorization code: %w", err)
+	}
+	// The loopback server validates state itself; a pasted or dropped code
+	// does not go through it, so validate here too. An empty state means the
+	// user pasted a bare code, which carries no state to check.
+	if gotState != "" && gotState != state {
+		return nil, errors.New("authorization state mismatch")
+	}
+
+	progress(ui, "Exchanging authorization code…")
+	client := &pinoauth.Client{
+		TokenURL:     asm.TokenEndpoint,
+		ClientID:     clientID,
+		ClientSecret: clientSecret,
+		HTTPClient:   sa.tokenHTTPClient(),
+	}
+	tok, err := client.Exchange(ctx, pinoauth.ExchangeRequest{
+		Code:         code,
+		CodeVerifier: pkce.Verifier,
+		RedirectURI:  redirectURI,
+		Extra:        url.Values{"resource": []string{sa.resource}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("token exchange: %w", err)
+	}
+	if tok.AccessToken == "" {
+		return nil, errors.New("token endpoint returned no access_token")
+	}
+	return tok, nil
+}
+
+// deviceLogin is a device login whose user code has been issued.
+type deviceLogin struct {
+	sa           *serverAuth
+	d            *deviceAuthorization
+	tokenURL     string
+	clientID     string
+	clientSecret string
+}
+
+// startDeviceLogin requests a user code from the RFC 8628 endpoint, after
+// registering a device-grant client when none is configured.
+func (sa *serverAuth) startDeviceLogin(ctx context.Context, ui pinoauth.LoginCallbacks, asm *oauthex.AuthServerMeta,
+	endpoint, scope string) (*deviceLogin, error) {
+	dl := &deviceLogin{sa: sa, tokenURL: asm.TokenEndpoint, clientID: sa.cfg.ClientID, clientSecret: expandEnvRef(sa.cfg.ClientSecret)}
+	if dl.clientID == "" {
+		progress(ui, "Registering fir with the authorization server…")
+		// An empty array, not null: RFC 7591 requires redirect_uris only
+		// for redirect-based grants, but some servers reject a null.
+		reg, err := registerClientGrants(ctx, sa.hc, asm, []string{}, []string{deviceGrantType, "refresh_token"}, scope)
+		if err != nil {
+			return nil, err
+		}
+		dl.clientID, dl.clientSecret = reg.ClientID, reg.ClientSecret
+		if reg.Scope != "" {
+			scope = reg.Scope
+		}
+	}
+	form := dl.form()
+	if scope != "" {
+		form.Set("scope", scope)
+	}
+	d, err := requestDeviceAuthorization(ctx, sa.tokenHTTPClient(), endpoint, form)
+	if err != nil {
+		return nil, err
+	}
+	dl.d = d
+	return dl, nil
+}
+
+// form returns the client authentication and resource parameters.
+func (dl *deviceLogin) form() url.Values {
+	f := url.Values{"client_id": {dl.clientID}, "resource": {dl.sa.resource}}
+	if dl.clientSecret != "" {
+		f.Set("client_secret", dl.clientSecret)
+	}
+	return f
+}
+
+// finish shows the link and user code and polls until the user approves.
+func (dl *deviceLogin) finish(ctx context.Context, ui pinoauth.LoginCallbacks, opts loginOptions) (*pinoauth.Token, error) {
+	if opts.onLink != nil {
+		opts.onLink(dl.d.link(), dl.d.UserCode)
+	}
+	if ui.OnAuth != nil {
+		ui.OnAuth(pinoauth.AuthInfo{URL: dl.d.link(), Instructions: deviceInstructions(dl.sa.name, dl.d)})
+	}
+	return pollDeviceToken(ctx, dl.sa.tokenHTTPClient(), dl.tokenURL, dl.d, dl.form())
+}
+
+// openDropSlot picks a drop-box for this login, or returns nil to fall back.
+// A pinned redirect URI or FIR_MCP_OAUTH_REDIRECT_BASE wins. The endpoint is
+// auth.dropEndpoint when configured, else the one the authorization server
+// (or, failing that, the protected resource) advertises. Case B: the endpoint
+// is on the authorization endpoint's host, which accepts redirects under it
+// without a token. Case A: a slot opened with the token of another logged-in
+// server whose issuer hosts the drop-box; it needs dynamic client
+// registration.
+func (sa *serverAuth) openDropSlot(ctx context.Context, asm *oauthex.AuthServerMeta, asmX metaExtras, prmURL, state string, drops dropAccessFunc) *dropSlot {
 	if sa.cfg.RedirectURI != "" || os.Getenv(envRedirectBase) != "" {
 		return nil
 	}
-	ep := fetchDropEndpoint(ctx, sa.hc, asmURL)
+	ep, legacy, want := sa.cfg.DropEndpoint, true, sa.cfg.DropEndpoint
 	if ep == "" {
-		ep = fetchDropEndpoint(ctx, sa.hc, prmURL)
+		x := asmX
+		if x.drop == "" {
+			x = fetchMetaExtras(ctx, sa.hc, prmURL)
+		}
+		ep, legacy = x.drop, x.legacyDrop
 	}
 	if ep != "" && sameHost(ep, asm.AuthorizationEndpoint) {
 		slot, err := newDropSlot(ep, "", state)
 		if err != nil {
 			return nil
 		}
+		slot.legacy = legacy
 		firlog.Debug("mcp oauth: using own drop-box", "server", sa.name, "endpoint", ep)
 		return slot
 	}
 	if drops == nil || sa.cfg.ClientID != "" || asm.RegistrationEndpoint == "" {
 		return nil
 	}
-	da, ok := drops(ctx)
+	da, ok := drops(ctx, want)
 	if !ok {
 		return nil
 	}
@@ -1126,8 +1261,9 @@ func (sa *serverAuth) openDropSlot(ctx context.Context, asm *oauthex.AuthServerM
 	if err != nil {
 		return nil
 	}
+	slot.legacy = da.Legacy
 	if err := slot.open(ctx, sa.hc); err != nil {
-		firlog.Debug("mcp oauth: drop-box slot not opened; using loopback", "server", sa.name, "err", err)
+		firlog.Debug("mcp oauth: drop-box slot not opened", "server", sa.name, "err", err)
 		return nil
 	}
 	firlog.Debug("mcp oauth: using drop-box", "server", sa.name, "endpoint", da.Endpoint)

@@ -27,6 +27,10 @@ type ServerHealth struct {
 	Error  string `json:"error,omitempty"`
 	Tools  int    `json:"tools"`
 	Fix    string `json:"fix,omitempty"` // fir command that resolves the state
+	// LoginURL and UserCode are set while an automatic relogin waits for
+	// the user: open LoginURL (and enter UserCode, for the device flow).
+	LoginURL string `json:"login_url,omitempty"`
+	UserCode string `json:"user_code,omitempty"`
 }
 
 // Healthy reports whether the state needs no user action.
@@ -73,8 +77,11 @@ func (m *Manager) computeHealth(src map[string]string) []ServerHealth {
 	m.forEachServer(func(name string, e *serverEntry) bool {
 		h := ServerHealth{Name: name, Source: src[name], Tools: len(e.tools)}
 		var authErr *AuthRequiredError
+		var pending *PendingLogin
 		if v, ok := m.auths.Load(name); ok {
-			authErr = v.(*serverAuth).lastRequired.Load()
+			sa := v.(*serverAuth)
+			authErr = sa.lastRequired.Load()
+			pending = sa.relogin.pending.Load()
 		}
 		if authErr == nil && e.err != nil {
 			errors.As(e.err, &authErr)
@@ -88,6 +95,9 @@ func (m *Manager) computeHealth(src map[string]string) []ServerHealth {
 				h.State = StateTokenExpired
 			}
 			h.Error = authErr.Error()
+			if pending != nil {
+				h.LoginURL, h.UserCode = pending.URL, pending.UserCode
+			}
 		case e.session != nil:
 			h.State = StateOK
 		case e.err != nil:
@@ -163,6 +173,12 @@ func RenderHealthSection(hs []ServerHealth) string {
 		fmt.Fprintf(&b, "MCP server %s: configured, %s, tools unavailable -> fir command: %s", h.Name, stateLabel(h.State), h.Fix)
 		if h.State == StateNeedsAuth || h.State == StateTokenExpired {
 			fmt.Fprintf(&b, " (if logged in elsewhere: /mcp reload %s)", h.Name)
+			if h.LoginURL != "" {
+				fmt.Fprintf(&b, "; automatic login waiting: ask the user to open %s", h.LoginURL)
+				if h.UserCode != "" {
+					fmt.Fprintf(&b, " and enter code %s", h.UserCode)
+				}
+			}
 		}
 		if h.State == StateError && h.Error != "" {
 			msg := strings.Join(strings.Fields(h.Error), " ")

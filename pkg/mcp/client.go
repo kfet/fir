@@ -132,6 +132,10 @@ const (
 	// wrapped as "disconnected: ...", or nil if the session ended without
 	// one (e.g. server-initiated EOF).
 	ServerDisconnected
+
+	// ServerLoginPending is emitted when an automatic relogin has a link
+	// for the user to open; Login carries it.
+	ServerLoginPending
 )
 
 // ServerEvent reports an MCP server lifecycle transition. Events for a single
@@ -140,6 +144,8 @@ type ServerEvent struct {
 	Kind ServerEventKind
 	Name string
 	Err  error // set for ServerReady (initial-connect failure) and ServerDisconnected
+	// Login is set for ServerLoginPending.
+	Login *PendingLogin
 }
 
 // serverEventBuffer bounds the lifecycle-event channel. It only needs to hold
@@ -250,6 +256,12 @@ type Manager struct {
 
 	// health tracks per-server health for Health / SetOnHealthChanged.
 	health healthWatch
+
+	// reloginWG tracks automatic-relogin goroutines (autologin.go); Close
+	// waits for them. lifeCtx (built once via lifeOnce) ends at Close.
+	reloginWG sync.WaitGroup
+	lifeOnce  sync.Once
+	lifeCtx   context.Context
 }
 
 // NewManager creates a new Manager for the given server configs.
@@ -313,7 +325,15 @@ func (m *Manager) LoginServer(ctx context.Context, name string, ui pinoauth.Logi
 	if sa.mode() == AuthModeBearer {
 		return fmt.Errorf("MCP server %q uses a static bearer token; there is nothing to log in to", name)
 	}
+	// An explicit login replaces any automatic one in flight.
+	sa.cancelRelogin()
 	sa.clearPending()
+	return m.loginServer(ctx, name, cfg, sa, ui, loginOptions{drops: m.dropAccessFor(name)})
+}
+
+// loginServer runs a login for an OAuth server and brings it up on success.
+// Shared by LoginServer and the automatic relogin.
+func (m *Manager) loginServer(ctx context.Context, name string, cfg ServerConfig, sa *serverAuth, ui pinoauth.LoginCallbacks, opts loginOptions) error {
 	// Probe the server unauthenticated first. A spec-compliant server answers
 	// 401 with a WWW-Authenticate challenge naming its resource_metadata
 	// document (RFC 9728 §5.1) — the authoritative pointer, better than the
@@ -321,8 +341,13 @@ func (m *Manager) LoginServer(ctx context.Context, name string, ui pinoauth.Logi
 	// in its own process with no prior traffic, so without this probe the CLI
 	// could never use the header path at all.
 	sa.probeChallenge(ctx)
-	if err := sa.Login(ctx, ui, m.dropAccessFor(name)); err != nil {
+	if err := sa.Login(ctx, ui, opts); err != nil {
 		return err
+	}
+	select {
+	case <-m.done:
+		return nil // closed meanwhile; the credential is stored
+	default:
 	}
 	// Get the fresh token into use — but only if this Manager is actually
 	// running servers. `fir mcp login` builds a Manager purely to reach this
@@ -476,6 +501,7 @@ func (m *Manager) serverAuthFor(name string, cfg ServerConfig) (*serverAuth, err
 		return nil, err
 	}
 	sa.notify = m.checkHealth
+	sa.relogin.onReject = func() { m.maybeRelogin(name) }
 	m.auths.Store(name, sa)
 	return sa, nil
 }
@@ -1390,6 +1416,11 @@ func (m *Manager) Reload(ctx context.Context, newConfigs map[string]ServerConfig
 	m.refreshCredentials()
 
 	oldConfigs := m.configsSnapshot()
+	defer func() {
+		for name := range newConfigs {
+			m.maybeRelogin(name)
+		}
+	}()
 
 	type stopItem struct {
 		name    string
@@ -1592,6 +1623,11 @@ func (m *Manager) Close() error {
 	// goroutine still references the manager's state.
 	m.reconnectWG.Wait()
 	m.startWG.Wait()
+	// maybeRelogin checks done and registers with reloginWG under authsMu;
+	// taking it here orders every such registration before the Wait.
+	m.authsMu.Lock()
+	m.authsMu.Unlock() //nolint:staticcheck // empty critical section is a barrier
+	m.reloginWG.Wait()
 	return firstErr
 }
 
@@ -1641,6 +1677,9 @@ func (m *Manager) ensureConnected(ctx context.Context, serverName string) (*sdk.
 	if session != nil {
 		return session, nil
 	}
+
+	// A server that lost its login may start an automatic one now.
+	m.maybeRelogin(serverName)
 
 	// Slow path: snapshot ready chan, kick the loop, wait.
 	var (

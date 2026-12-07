@@ -92,6 +92,16 @@ func (a *AuthConfig) Validate() error {
 	} else if a.CallbackListen != "" {
 		return fmt.Errorf("auth.callback_listen requires an https auth.redirect_uri for the proxy to serve")
 	}
+	if a.DropEndpoint != "" || a.AutoRelogin != nil {
+		if mode == AuthModeBearer || mode == AuthModeNone {
+			return fmt.Errorf("auth.dropEndpoint and auth.autoRelogin are not used in mode %q; remove them or use mode %q", mode, AuthModeOAuth)
+		}
+		if a.DropEndpoint != "" {
+			if err := validateDropEndpoint(a.DropEndpoint); err != nil {
+				return fmt.Errorf("auth.dropEndpoint: %w", err)
+			}
+		}
+	}
 	if a.AllowPrivateNetwork && (mode == AuthModeBearer || mode == AuthModeNone) {
 		// The flag only widens where the OAuth discovery and token legs may
 		// connect, and neither runs in these modes. Rejecting it loudly stops
@@ -276,6 +286,7 @@ func LoadConfigFile(path string) (*ConfigFile, error) {
 func MergeConfigs(base, override *ConfigFile) *ConfigFile {
 	merged := &ConfigFile{
 		MCPServers: make(map[string]ServerConfig),
+		Auth:       mergeGlobalAuth(base.Auth, override.Auth),
 	}
 	for k, v := range base.MCPServers {
 		merged.MCPServers[k] = v
@@ -283,7 +294,62 @@ func MergeConfigs(base, override *ConfigFile) *ConfigFile {
 	for k, v := range override.MCPServers {
 		merged.MCPServers[k] = v
 	}
+	applyGlobalAuth(merged)
 	return merged
+}
+
+// mergeGlobalAuth merges two top-level auth blocks field by field; a field
+// set in override wins. Neither argument is modified.
+func mergeGlobalAuth(base, override *GlobalAuthConfig) *GlobalAuthConfig {
+	if base == nil && override == nil {
+		return nil
+	}
+	out := &GlobalAuthConfig{}
+	for _, g := range []*GlobalAuthConfig{base, override} {
+		if g == nil {
+			continue
+		}
+		if g.DropEndpoint != "" {
+			out.DropEndpoint = g.DropEndpoint
+		}
+		if g.AutoRelogin != nil {
+			v := *g.AutoRelogin
+			out.AutoRelogin = &v
+		}
+	}
+	return out
+}
+
+// applyGlobalAuth copies the top-level auth defaults into every HTTP server
+// whose resolved mode runs the OAuth chain, filling only fields the server
+// leaves unset. It is idempotent, so merging an already-resolved config again
+// changes nothing.
+func applyGlobalAuth(cfg *ConfigFile) {
+	g := cfg.Auth
+	if g == nil || (g.DropEndpoint == "" && g.AutoRelogin == nil) {
+		return
+	}
+	for name, sc := range cfg.MCPServers {
+		if sc.Transport != "sse" && sc.Transport != "streamable" {
+			continue
+		}
+		if m := sc.Auth.ResolveMode(); m != AuthModeAuto && m != AuthModeOAuth {
+			continue
+		}
+		var a AuthConfig
+		if sc.Auth != nil {
+			a = *sc.Auth
+		}
+		if a.DropEndpoint == "" {
+			a.DropEndpoint = g.DropEndpoint
+		}
+		if a.AutoRelogin == nil && g.AutoRelogin != nil {
+			v := *g.AutoRelogin
+			a.AutoRelogin = &v
+		}
+		sc.Auth = &a
+		cfg.MCPServers[name] = sc
+	}
 }
 
 // Collision records when a server name is shadowed during config merging.
@@ -333,6 +399,7 @@ func loadConfigDir(dir string) (*ConfigFile, []Collision, map[string]string, err
 			errs = append(errs, loadErr)
 			continue
 		}
+		merged.Auth = mergeGlobalAuth(merged.Auth, cfg.Auth)
 		for serverName, serverCfg := range cfg.MCPServers {
 			if prevFile, exists := serverSource[serverName]; exists {
 				// Find or create collision entry for this server.
@@ -474,6 +541,7 @@ func loadDefaultConfigs(projectDir string) (*ConfigFile, []Collision, map[string
 			errs = append(errs, fmt.Errorf("user MCP config: %w", err))
 			userCfg = &ConfigFile{}
 		}
+		merged.Auth = mergeGlobalAuth(merged.Auth, userCfg.Auth)
 		for name, cfg := range userCfg.MCPServers {
 			shadowPlugin(name, userPath)
 			merged.MCPServers[name] = cfg
@@ -490,6 +558,7 @@ func loadDefaultConfigs(projectDir string) (*ConfigFile, []Collision, map[string
 	if dirCfg == nil {
 		dirCfg = &ConfigFile{}
 	}
+	merged.Auth = mergeGlobalAuth(merged.Auth, dirCfg.Auth)
 
 	// Merge drop-ins into our tracking, detecting collisions with base config.
 	for name, cfg := range dirCfg.MCPServers {
@@ -526,12 +595,15 @@ func loadDefaultConfigs(projectDir string) (*ConfigFile, []Collision, map[string
 			errs = append(errs, fmt.Errorf("project MCP config: %w", err))
 			projCfg = &ConfigFile{}
 		}
+		merged.Auth = mergeGlobalAuth(merged.Auth, projCfg.Auth)
 		for name, cfg := range projCfg.MCPServers {
 			shadowPlugin(name, projectPath)
 			merged.MCPServers[name] = cfg
 			serverSource[name] = projectPath
 		}
 	}
+
+	applyGlobalAuth(merged)
 
 	// Convert collision map to slice.
 	var collisions []Collision

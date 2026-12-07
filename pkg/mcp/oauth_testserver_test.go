@@ -44,10 +44,26 @@ type asOptions struct {
 	accessTokenTTL int
 	// rotateRefresh issues a new refresh token on every refresh.
 	rotateRefresh bool
-	// drop advertises and serves an agentbox OAuth code drop-box.
+	// drop advertises and serves an OAuth code drop-box.
 	drop bool
 	// dropOpenStatus, when non-zero, is the status every slot-open POST gets.
 	dropOpenStatus int
+	// legacyDrop advertises the drop-box under the legacy metadata name and
+	// reads only the legacy poll header, like a drop-box predating the
+	// generic names.
+	legacyDrop bool
+	// dropHidden serves the drop-box without advertising it.
+	dropHidden bool
+	// device advertises an RFC 8628 device authorization endpoint.
+	device bool
+	// devicePending is how many polls answer authorization_pending (then
+	// slow_down once) before the device grant succeeds.
+	devicePending int
+	// deviceError, when set, is the error every device poll gets.
+	deviceError string
+	// deviceStatus, when non-zero, is the status of the device
+	// authorization request.
+	deviceStatus int
 }
 
 // fakeAuthServer implements just enough of RFC 8414 / 7591 / 6749 / 7636 /
@@ -81,6 +97,13 @@ type fakeAuthServer struct {
 	slots     map[string]*fakeDropSlot
 	dropOpens int
 	dropPolls int
+	// headers seen on the last drop poll.
+	lastDropHeaders http.Header
+	// device grant state.
+	devicePolls   int
+	deviceRegs    int
+	deviceReqs    int
+	lastDeviceReq url.Values
 }
 
 // fakeDropSlot is one drop-box slot. owner is the Bearer token that opened it
@@ -91,7 +114,7 @@ type fakeDropSlot struct {
 	ready chan struct{}
 }
 
-const fakeDropPrefix = "/.agentbox/oauth-drop/"
+const fakeDropPrefix = "/oauth-drop/"
 
 type pendingCode struct {
 	challenge   string
@@ -122,6 +145,7 @@ func newFakeAuthServer(t *testing.T, opts asOptions) *fakeAuthServer {
 	mux.HandleFunc("/authorize", as.handleAuthorize)
 	mux.HandleFunc("/token", as.handleToken)
 	mux.HandleFunc(fakeDropPrefix, as.handleDrop)
+	mux.HandleFunc("/device", as.handleDevice)
 	as.srv = httptest.NewServer(mux)
 	t.Cleanup(as.srv.Close)
 	return as
@@ -140,8 +164,15 @@ func (as *fakeAuthServer) handleMetadata(w http.ResponseWriter, _ *http.Request)
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
 	}
-	if as.opts.drop {
-		meta[dropMetadataKey] = as.srv.URL + fakeDropPrefix
+	if as.opts.drop && !as.opts.dropHidden {
+		key := dropMetadataKey
+		if as.opts.legacyDrop {
+			key = legacyDropMetadataKey
+		}
+		meta[key] = as.srv.URL + fakeDropPrefix
+	}
+	if as.opts.device {
+		meta[deviceMetadataKey] = as.srv.URL + "/device"
 	}
 	if !as.opts.noDCR {
 		meta["registration_endpoint"] = as.srv.URL + "/register"
@@ -151,13 +182,26 @@ func (as *fakeAuthServer) handleMetadata(w http.ResponseWriter, _ *http.Request)
 
 func (as *fakeAuthServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		RedirectURIs            []string `json:"redirect_uris"`
-		TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
-		GrantTypes              []string `json:"grant_types"`
-		Scope                   string   `json:"scope"`
+		RawRedirects            json.RawMessage `json:"redirect_uris"`
+		RedirectURIs            []string        `json:"-"`
+		TokenEndpointAuthMethod string          `json:"token_endpoint_auth_method"`
+		GrantTypes              []string        `json:"grant_types"`
+		Scope                   string          `json:"scope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata"})
+		return
+	}
+	_ = json.Unmarshal(body.RawRedirects, &body.RedirectURIs)
+	device := len(body.GrantTypes) > 0 && body.GrantTypes[0] == deviceGrantType
+	if device && string(body.RawRedirects) == "[]" {
+		as.mu.Lock()
+		as.registrations++
+		as.deviceRegs++
+		clientID := fmt.Sprintf("dcr-device-%d", as.registrations)
+		as.clients[clientID] = ""
+		as.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"client_id": clientID, "grant_types": body.GrantTypes})
 		return
 	}
 	if len(body.RedirectURIs) != 1 || !(strings.HasPrefix(body.RedirectURIs[0], "http://127.0.0.1:") ||
@@ -255,6 +299,8 @@ func (as *fakeAuthServer) handleToken(w http.ResponseWriter, r *http.Request) {
 		as.handleCodeGrant(w, r)
 	case "refresh_token":
 		as.handleRefreshGrant(w, r)
+	case deviceGrantType:
+		as.handleDeviceGrant(w, r)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
 	}
@@ -596,9 +642,14 @@ func (as *fakeAuthServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 		as.mu.Unlock()
 		_, _ = io.WriteString(w, "Done. You can close this page.")
 	case r.Method == http.MethodGet && poll:
-		sum := sha256.Sum256([]byte(r.Header.Get(dropSecretHeader)))
+		hdr := dropSecretHeader
+		if as.opts.legacyDrop {
+			hdr = legacyDropSecretHeader
+		}
+		sum := sha256.Sum256([]byte(r.Header.Get(hdr)))
 		as.mu.Lock()
 		as.dropPolls++
+		as.lastDropHeaders = r.Header.Clone()
 		sl, ok := as.slots[id]
 		as.mu.Unlock()
 		if !ok || hex.EncodeToString(sum[:]) != id {
@@ -630,4 +681,68 @@ func (as *fakeAuthServer) dropCounters() (opens, polls int) {
 	as.mu.Lock()
 	defer as.mu.Unlock()
 	return as.dropOpens, as.dropPolls
+}
+
+// handleDevice serves the RFC 8628 device authorization endpoint.
+func (as *fakeAuthServer) handleDevice(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	as.mu.Lock()
+	as.lastDeviceReq = r.Form
+	as.deviceReqs++
+	status := as.opts.deviceStatus
+	as.mu.Unlock()
+	if status != 0 {
+		writeJSON(w, status, map[string]string{"error": "unauthorized_client"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"device_code":               "dev-code",
+		"user_code":                 "ABCD-EFGH",
+		"verification_uri":          as.srv.URL + "/activate",
+		"verification_uri_complete": as.srv.URL + "/activate?user_code=ABCD-EFGH",
+		"expires_in":                600,
+		"interval":                  0,
+	})
+}
+
+// handleDeviceGrant answers device-code token polls.
+func (as *fakeAuthServer) handleDeviceGrant(w http.ResponseWriter, r *http.Request) {
+	as.mu.Lock()
+	as.devicePolls++
+	n, pending := as.devicePolls, as.opts.devicePending
+	as.mu.Unlock()
+	if r.Form.Get("device_code") != "dev-code" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
+		return
+	}
+	switch {
+	case as.opts.deviceError != "":
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": as.opts.deviceError})
+	case n <= pending:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "authorization_pending"})
+	default:
+		as.issueTokens(w)
+	}
+}
+
+// approveDevice makes the next device poll succeed.
+func (as *fakeAuthServer) approveDevice() {
+	as.mu.Lock()
+	as.opts.devicePending = 0
+	as.mu.Unlock()
+}
+
+func (as *fakeAuthServer) deviceCounters() (polls, regs int) {
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	return as.devicePolls, as.deviceRegs
+}
+
+func (as *fakeAuthServer) dropHeaders() http.Header {
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	return as.lastDropHeaders
 }

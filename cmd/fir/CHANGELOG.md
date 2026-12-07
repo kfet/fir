@@ -3,8 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- MCP OAuth automatic relogin: when a refresh token is rejected and a drop-box or device flow is available, fir starts the login itself and shows its link and user code in server health (`login_url`, `user_code`), the agent's MCP section and a TUI notice. One per server, no retry loop; opt out with `auth.autoRelogin: false`.
+- MCP OAuth device flow (RFC 8628) when the authorization server advertises `device_authorization_endpoint`. Login order: refresh → drop-box → device flow → loopback + paste.
+- MCP OAuth drop-box can be configured: `auth.dropEndpoint` per server, or a top-level `"auth"` block in mcp.json / mcp.d as the default for every server. Config wins over discovery.
 - TUI reports its state to terminals with OSC 7501 (Program Status Protocol): `working` during a turn, `done` after it, `error` on failure, `idle` at the prompt or after an abort; the record is cleared on exit. Rex shows it in tabs and its session picker. Setting `terminalStatus` (default true). Records never carry prompt text. tmux drops the sequence; run fir directly in the Rex pane.
 - `rex-driver` builtin skill: `rx-*` helpers with tmux-driver's contract for the Rex terminal multiplexer (run, send, keys, capture, wait, program status), falling back to tmux-driver when `rex` is absent.
+
+### Changed
+- MCP OAuth drop-box discovery reads the generic metadata field `oauth_drop_endpoint` and polls with `OAuth-Drop-Secret`; the legacy `agentbox_oauth_drop_endpoint` field and `Agentbox-Drop-Secret` header still work.
 
 ## [1.81.2] - 2026-12-06
 

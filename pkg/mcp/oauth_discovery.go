@@ -228,19 +228,28 @@ func issuerCandidates(resource string, prm *oauthex.ProtectedResourceMetadata) [
 // a previous login's redirect URI would be rejected on the next one. A stored
 // client_id is only reused for refresh, which does not involve redirect_uri.
 func registerClient(ctx context.Context, hc *http.Client, asm *oauthex.AuthServerMeta, redirectURI, scope string) (*oauthex.ClientRegistrationResponse, error) {
+	return registerClientGrants(ctx, hc, asm, []string{redirectURI}, []string{"authorization_code", "refresh_token"}, scope)
+}
+
+// registerClientGrants registers fir as a public native client for the given
+// redirect URIs and grant types. A device-flow client has no redirect URI and
+// no response type.
+func registerClientGrants(ctx context.Context, hc *http.Client, asm *oauthex.AuthServerMeta, redirectURIs, grants []string, scope string) (*oauthex.ClientRegistrationResponse, error) {
 	if asm.RegistrationEndpoint == "" {
 		return nil, fmt.Errorf("authorization server %s does not support dynamic client registration (RFC 7591); "+
 			"set auth.client_id in your MCP server config", asm.Issuer)
 	}
 	meta := &oauthex.ClientRegistrationMetadata{
-		RedirectURIs:            []string{redirectURI},
+		RedirectURIs:            redirectURIs,
 		TokenEndpointAuthMethod: "none",
-		GrantTypes:              []string{"authorization_code", "refresh_token"},
-		ResponseTypes:           []string{"code"},
+		GrantTypes:              grants,
 		ClientName:              "fir",
 		ClientURI:               "https://github.com/kfet/fir",
 		ApplicationType:         "native",
 		Scope:                   scope,
+	}
+	if len(redirectURIs) > 0 {
+		meta.ResponseTypes = []string{"code"}
 	}
 	resp, err := oauthex.RegisterClient(ctx, asm.RegistrationEndpoint, meta, hc)
 	if err != nil {

@@ -2508,7 +2508,8 @@ type Introspection struct {
 	// MCP lists every configured MCP server with its health state
 	// (ok | connecting | needs_auth | token_expired | error | disabled),
 	// config source, last error, tool count and the fir command that fixes
-	// an unhealthy state.
+	// an unhealthy state, plus login_url / user_code while an automatic
+	// relogin waits for the user.
 	MCP struct {
 		Servers []mcp.ServerHealth `json:"servers"`
 	} `json:"mcp"`

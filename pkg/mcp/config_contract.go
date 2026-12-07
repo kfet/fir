@@ -14,6 +14,20 @@ package mcp
 // ConfigFile is the top-level structure of .fir/mcp.json.
 type ConfigFile struct {
 	MCPServers map[string]ServerConfig `json:"mcpServers"`
+	// Auth holds OAuth login defaults for every HTTP server in mcp.json. Each
+	// field fills the same field of a server's own "auth" block when that
+	// block leaves it unset, so a per-server value always wins. Servers in
+	// bearer or none mode are untouched. When several config files set it,
+	// the later file wins field by field (same order as mcpServers).
+	Auth *GlobalAuthConfig `json:"auth,omitempty"`
+}
+
+// GlobalAuthConfig is the top-level "auth" block of mcp.json. See ConfigFile.
+type GlobalAuthConfig struct {
+	// DropEndpoint is the default AuthConfig.DropEndpoint.
+	DropEndpoint string `json:"dropEndpoint,omitempty"`
+	// AutoRelogin is the default AuthConfig.AutoRelogin.
+	AutoRelogin *bool `json:"autoRelogin,omitempty"`
 }
 
 // ServerConfig describes a single MCP server to connect to.
@@ -162,7 +176,7 @@ type AuthConfig struct {
 	// need this normally also issue a pre-registered ClientID; set both.
 	//
 	// A public https URI is also accepted when CallbackListen is set: a
-	// reverse proxy (e.g. the agentbox gateway) serves that URI and forwards
+	// reverse proxy (e.g. a gateway in front of fir) serves that URI and forwards
 	// the request, path unchanged, to the loopback listener. When RedirectURI
 	// is empty and FIR_MCP_OAUTH_REDIRECT_BASE is set, fir derives
 	// "<base>/<port>/callback" for a free loopback port it listens on —
@@ -190,4 +204,28 @@ type AuthConfig struct {
 	// Only meaningful when the resolved mode runs the OAuth chain, i.e.
 	// AuthModeAuto or AuthModeOAuth; it is rejected in bearer and none mode.
 	AllowPrivateNetwork bool `json:"allow_private_network,omitempty"`
+	// DropEndpoint is an OAuth code drop-box: a public https URL, ending in
+	// "/", that receives the authorization redirect and holds the result
+	// until fir collects it. With it, a login approved on any device (a
+	// phone, say) completes without pasting anything back. When empty, fir
+	// uses the drop-box an authorization server advertises in its metadata
+	// ("oauth_drop_endpoint"), if any; a configured value wins over that.
+	//
+	// When the drop-box is on the same host as the server's own
+	// authorization endpoint, fir uses it directly. Otherwise fir must open
+	// a slot first, authenticated with the access token of another
+	// configured MCP server whose OAuth issuer is the drop-box's origin; the
+	// login also needs dynamic client registration. Without such a server
+	// the drop-box is skipped. The token is only ever sent to the drop-box
+	// origin. A loopback http URL is accepted for development.
+	DropEndpoint string `json:"dropEndpoint,omitempty"`
+	// AutoRelogin controls what happens when the authorization server
+	// rejects the stored refresh token. By default (unset or true), if a
+	// login can finish without pasting anything — a drop-box or the device
+	// flow (RFC 8628) is available — fir starts it at once and shows its
+	// link and user code wherever "needs_auth" is shown. At most one such
+	// login runs per server; a failed one is retried only on the next tool
+	// call to that server or /mcp reload. false keeps the plain needs_auth
+	// state, which waits for /mcp login.
+	AutoRelogin *bool `json:"autoRelogin,omitempty"`
 }

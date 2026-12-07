@@ -397,7 +397,7 @@ func TestAuthConfigValidateCallbackListen(t *testing.T) {
 	v := func(uri, listen string) error {
 		return (&AuthConfig{RedirectURI: uri, CallbackListen: listen}).Validate()
 	}
-	const pub = "https://box.example/.agentbox/oauth-cb/47123/callback"
+	const pub = "https://box.example/oauth-cb/47123/callback"
 	require.NoError(t, v(pub, "127.0.0.1:47123"))
 	require.NoError(t, v(pub, "localhost:1"))
 	require.NoError(t, v(pub, "[::1]:47123"))
@@ -427,19 +427,19 @@ func TestAuthConfigValidateCallbackListen(t *testing.T) {
 	redirect, route, addr, err := sa.callbackTarget()
 	require.NoError(t, err)
 	require.Equal(t, pub, redirect)
-	require.Equal(t, "/.agentbox/oauth-cb/47123/callback", route)
+	require.Equal(t, "/oauth-cb/47123/callback", route)
 	require.Equal(t, "127.0.0.1:47123", addr)
 }
 
 func TestCallbackTargetRedirectBaseEnv(t *testing.T) {
-	t.Setenv(envRedirectBase, "https://box.example/.agentbox/oauth-cb/")
+	t.Setenv(envRedirectBase, "https://box.example/oauth-cb/")
 	redirect, route, addr, err := (&serverAuth{}).callbackTarget()
 	require.NoError(t, err)
 	host, port, err := net.SplitHostPort(addr)
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1", host)
-	require.Equal(t, "https://box.example/.agentbox/oauth-cb/"+port+"/callback", redirect)
-	require.Equal(t, "/.agentbox/oauth-cb/"+port+"/callback", route)
+	require.Equal(t, "https://box.example/oauth-cb/"+port+"/callback", redirect)
+	require.Equal(t, "/oauth-cb/"+port+"/callback", route)
 
 	// A pre-registered client keeps RFC 8252 loopback port variance.
 	redirect, route, addr, err = (&serverAuth{cfg: AuthConfig{ClientID: "c"}}).callbackTarget()
@@ -469,7 +469,7 @@ func TestCallbackTargetRedirectBaseEnv(t *testing.T) {
 // proxyBrowserCallbacks plays a browser behind a reverse proxy: it walks the
 // authorization endpoint, takes the redirect to the public callback URI and
 // delivers it, path and query unchanged, to the loopback listener — what the
-// agentbox gateway does. publicPrefix must prefix every redirect; listen
+// gateway does. publicPrefix must prefix every redirect; listen
 // returns the loopback address to forward to.
 func proxyBrowserCallbacks(t *testing.T, publicPrefix string, listen func(path string) string) pinoauth.LoginCallbacks {
 	t.Helper()
@@ -512,7 +512,7 @@ func TestMCPOAuth_PublicRedirectURIWithCallbackListen(t *testing.T) {
 	for attempt := 0; ; attempt++ {
 		port := freeLoopbackPort(t)
 		listen := fmt.Sprintf("127.0.0.1:%d", port)
-		redirectURI := "https://box.example/.agentbox/oauth-cb/fir/callback"
+		redirectURI := "https://box.example/oauth-cb/fir/callback"
 		as := newFakeAuthServer(t, asOptions{
 			noDCR: true, preRegistered: "okta-client", preRegisteredRedirect: redirectURI,
 		})
@@ -534,14 +534,14 @@ func TestMCPOAuth_PublicRedirectURIWithCallbackListen(t *testing.T) {
 func TestMCPOAuth_RedirectBaseEnvWithDCR(t *testing.T) {
 	// No redirect_uri configured: the environment base drives the URI, and
 	// dynamic client registration registers the derived public value.
-	const base = "https://box.example/.agentbox/oauth-cb"
+	const base = "https://box.example/oauth-cb"
 	t.Setenv(envRedirectBase, base)
 	as := newFakeAuthServer(t, asOptions{})
 	srv := newFakeMCPServer(t, as, mcpOptions{})
 	mgr, _ := newTestManager(t, srv.config(nil))
-	// The gateway routes /.agentbox/oauth-cb/<P>/callback to 127.0.0.1:<P>.
+	// The gateway routes /oauth-cb/<P>/callback to 127.0.0.1:<P>.
 	listen := func(path string) string {
-		parts := strings.Split(strings.TrimPrefix(path, "/.agentbox/oauth-cb/"), "/")
+		parts := strings.Split(strings.TrimPrefix(path, "/oauth-cb/"), "/")
 		return "127.0.0.1:" + parts[0]
 	}
 	require.NoError(t, loginAndConnect(t, mgr, proxyBrowserCallbacks(t, base+"/", listen)))
@@ -549,7 +549,7 @@ func TestMCPOAuth_RedirectBaseEnvWithDCR(t *testing.T) {
 	registrations, _, issued := as.counters()
 	require.Equal(t, 1, registrations)
 	require.Equal(t, 1, issued)
-	require.Regexp(t, `^https://box\.example/\.agentbox/oauth-cb/\d+/callback$`, as.lastRedirectURI())
+	require.Regexp(t, `^https://box\.example/oauth-cb/\d+/callback$`, as.lastRedirectURI())
 }
 
 // squatPorts holds n loopback ports open for the test and returns them.
@@ -1549,7 +1549,7 @@ func TestMCPOAuth_RequestFailsFastWhileALoginIsInFlight(t *testing.T) {
 			_ = resp.Body.Close()
 		},
 	}
-	go func() { loginDone <- sa.Login(context.Background(), ui, nil) }()
+	go func() { loginDone <- sa.Login(context.Background(), ui, loginOptions{}) }()
 	<-loginEntered
 
 	// A tool call arriving now must NOT sit on the mutex until the human is

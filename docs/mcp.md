@@ -126,7 +126,8 @@ They survive a restart. A rotated refresh token is written back on every refresh
 
 ### Logging in
 
-fir **never opens a browser on its own** — structurally, not by policy. The MCP manager holds
+fir **never opens a browser on its own** — structurally, not by policy. (The automatic
+relogin below only shows a link.) The MCP manager holds
 no login-UI hook at all, so no reconnect cycle, background goroutine or non-interactive mode
 can start a browser flow. (MCP servers connect from goroutines that may predate the terminal
 UI and must not touch its widget tree; and the auto-reconnect loop re-dials forever, so an
@@ -151,29 +152,71 @@ over SSH where the browser cannot reach `127.0.0.1`.
 Login first tries the stored refresh token, if any, and only opens a browser
 when that fails. To force a fresh login, `fir mcp logout <server>` first.
 
+#### Login order
+
+A login tries, in order:
+
+1. **The stored refresh token** — no user step at all.
+2. **An OAuth code drop-box** (below) — an ordinary authorization-code login
+   whose redirect lands somewhere fir can poll, so the link alone is enough
+   from any device and any client registration works.
+3. **The device flow** (RFC 8628), when the authorization server advertises
+   `device_authorization_endpoint` — no redirect; the user opens the link and
+   enters the code shown. Without `auth.client_id`, fir registers a
+   device-grant client. If a pre-registered client is refused the device
+   grant, fir falls back to step 4.
+4. **Loopback + paste** — the only path that needs the browser on this host,
+   or the final page's address pasted back.
+
 #### OAuth code drop-box
 
-An authorization server can advertise `"agentbox_oauth_drop_endpoint":
-"https://<host>/.agentbox/oauth-drop/"` in its RFC 8414 metadata (or the
-protected-resource metadata). agentbox does. fir then uses a redirect URI under
-that endpoint instead of loopback and polls for the code, so the printed link is
-all the user needs, from any device:
+A drop-box is a public https endpoint (path ending in `/`) that receives the
+authorization redirect and holds the result until fir collects it. fir finds it
+in config — `auth.dropEndpoint` on the server, or the top-level `auth.dropEndpoint`
+default in `mcp.json` / `mcp.d` — or in the authorization server's RFC 8414
+metadata (or the protected-resource metadata) under `"oauth_drop_endpoint"`. The
+legacy field name `"agentbox_oauth_drop_endpoint"` is still read. A configured
+value wins over discovery.
 
-- **Logging in to the advertising server itself** (Case B): redirect
+- **Drop-box on the authorization server's own host** (Case B): redirect
   `<endpoint><id>`, where `<id>` is the hex SHA-256 of a random poll secret fir
   keeps. The server opens the slot when the owner approves; fir long-polls
-  `<endpoint><id>/poll` with header `Agentbox-Drop-Secret: <secret>`.
-- **Logging in to another server with dynamic client registration** (Case A):
-  fir first opens the slot with `POST <endpoint><id>` and the drop host's access
-  token (refreshed first if near expiry), then uses `<endpoint><id>` as the
-  redirect URI and polls with the secret and the token.
+  `<endpoint><id>/poll` with header `OAuth-Drop-Secret: <secret>`.
+- **Any other server with dynamic client registration** (Case A): fir first
+  opens the slot with `POST <endpoint><id>` and the access token of another
+  configured MCP server whose OAuth issuer is the drop-box's origin (refreshed
+  first if near expiry), then uses `<endpoint><id>` as the redirect URI and polls
+  with the secret and that token. With a configured endpoint, only a server whose
+  issuer origin matches it is used; the token is never sent anywhere else.
 
-The endpoint must be on the same host as the metadata that advertises it, and
-https (http only on loopback). PKCE and `state` work as before. fir falls back
-to loopback + paste when no drop-box is known, the slot cannot be opened,
-registration rejects the redirect URI, the server uses a pre-registered
-`client_id` (Case A only), or `redirect_uri` / `FIR_MCP_OAUTH_REDIRECT_BASE` is
-set.
+A drop-box found under the legacy metadata name, or configured explicitly, also
+gets the legacy `Agentbox-Drop-Secret` header so older drop-boxes keep working.
+An advertised endpoint must be on the same host as the metadata that advertises
+it, and https (http only on loopback). PKCE and `state` work as before. fir skips
+the drop-box when none is known, the slot cannot be opened, registration rejects
+the redirect URI, the server uses a pre-registered `client_id` (Case A only), or
+`redirect_uri` / `FIR_MCP_OAUTH_REDIRECT_BASE` is set.
+
+```json
+{
+  "auth": {"dropEndpoint": "https://login.example.com/oauth-drop/"},
+  "mcpServers": {"my-remote": {"transport": "streamable", "url": "https://my-server.example.com/mcp"}}
+}
+```
+
+#### Automatic relogin
+
+When the authorization server rejects the stored refresh token and a login can
+finish without pasting anything (a drop-box or the device flow is available),
+fir starts that login by itself. It opens nothing: it shows the link (and user
+code) wherever `needs_auth` is shown — the `login_url` / `user_code` fields of
+the server's health record (`agent_introspect` `mcp.servers`, the `mcp_state`
+extension event), the agent's MCP section, and a TUI notice. The user only opens
+the link. At most one runs per server; a failed or expired one is not retried
+until the next tool call to that server or `/mcp reload`. `/mcp login` cancels
+it and starts afresh. Without a no-paste path the server stays `token_expired`
+and waits for `/mcp login`, as before. Turn it off with `"auth": {"autoRelogin": false}`
+(per server, or as the top-level default).
 
 `fir mcp login` probes the server unauthenticated first, so it picks up the `resource_metadata`
 pointer from the 401 challenge (RFC 9728 §5.1) rather than having to guess the well-known path.
@@ -247,11 +290,11 @@ When fir runs in a box whose loopback the browser cannot reach, a gateway can se
 URL and forward it into the box. Pin it explicitly:
 
 ```json
-"auth": {"redirect_uri": "https://box.example/.agentbox/oauth-cb/fir/callback",
+"auth": {"redirect_uri": "https://box.example/oauth-cb/fir/callback",
          "callback_listen": "127.0.0.1:47123"}
 ```
 
-or set `FIR_MCP_OAUTH_REDIRECT_BASE` (e.g. `https://box.example/.agentbox/oauth-cb`). With no
+or set `FIR_MCP_OAUTH_REDIRECT_BASE` (e.g. `https://box.example/oauth-cb`). With no
 `redirect_uri` configured, fir then picks a free loopback port `P`, listens on `127.0.0.1:P` and
 uses `<base>/P/callback` as the redirect URI; the gateway routes `<base>/P/…` to
 `127.0.0.1:P`, path unchanged. The variable applies only with dynamic client registration — a configured `redirect_uri` or `client_id` keeps it out (a pre-registered client pins an https `redirect_uri` with `callback_listen` instead).

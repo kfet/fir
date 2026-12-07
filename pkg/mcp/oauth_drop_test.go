@@ -80,10 +80,10 @@ func dropPair(t *testing.T, other asOptions) (box, third *fakeAuthServer, mgr *M
 	third = newFakeAuthServer(t, other)
 	thirdSrv := newFakeMCPServer(t, third, mcpOptions{})
 	mgr = newDropManager(t, map[string]ServerConfig{
-		"agentbox": boxSrv.config(nil),
-		"srv":      thirdSrv.config(nil),
+		"box": boxSrv.config(nil),
+		"srv": thirdSrv.config(nil),
 	})
-	require.NoError(t, login(t, mgr, "agentbox", browserCallbacks(t, nil)))
+	require.NoError(t, login(t, mgr, "box", browserCallbacks(t, nil)))
 	return box, third, mgr
 }
 
@@ -110,10 +110,10 @@ func TestMCPOAuthDrop_CaseA_NeedsDCR(t *testing.T) {
 	third := newFakeAuthServer(t, asOptions{noDCR: true, preRegistered: "pre"})
 	thirdSrv := newFakeMCPServer(t, third, mcpOptions{})
 	mgr := newDropManager(t, map[string]ServerConfig{
-		"agentbox": boxSrv.config(nil),
-		"srv":      thirdSrv.config(&AuthConfig{ClientID: "pre"}),
+		"box": boxSrv.config(nil),
+		"srv": thirdSrv.config(&AuthConfig{ClientID: "pre"}),
 	})
-	require.NoError(t, login(t, mgr, "agentbox", browserCallbacks(t, nil)))
+	require.NoError(t, login(t, mgr, "box", browserCallbacks(t, nil)))
 	require.NoError(t, login(t, mgr, "srv", browserCallbacks(t, nil)))
 	require.True(t, strings.HasPrefix(third.lastRedirectURI(), "http://127.0.0.1:"), third.lastRedirectURI())
 	opens, _ := box.dropCounters()
@@ -171,12 +171,12 @@ func TestMCPOAuthDrop_DeniedSurfacesError(t *testing.T) {
 func TestValidDropEndpoint(t *testing.T) {
 	doc := "https://box.test/.well-known/oauth-authorization-server"
 	for raw, want := range map[string]bool{
-		"https://box.test/.agentbox/oauth-drop/":     true,
-		"https://evil.test/.agentbox/oauth-drop/":    false,
-		"https://box.test/.agentbox/oauth-drop":      false,
-		"http://box.test/.agentbox/oauth-drop/":      false,
-		"https://box.test/.agentbox/oauth-drop/?x=1": false,
-		"": false,
+		"https://box.test/oauth-drop/":          true,
+		"https://evil.test/oauth-drop/":         false,
+		"https://box.test/.agentbox/oauth-drop": false,
+		"http://box.test/oauth-drop/":           false,
+		"https://box.test/oauth-drop/?x=1":      false,
+		"":                                      false,
 	} {
 		got := validDropEndpoint(raw, doc) != ""
 		require.Equal(t, want, got, raw)
@@ -204,10 +204,10 @@ func TestMCPOAuthDrop_CaseA_RefreshesDropHostTokenFirst(t *testing.T) {
 	third := newFakeAuthServer(t, asOptions{})
 	thirdSrv := newFakeMCPServer(t, third, mcpOptions{})
 	mgr := newDropManager(t, map[string]ServerConfig{
-		"agentbox": boxSrv.config(nil),
-		"srv":      thirdSrv.config(nil),
+		"box": boxSrv.config(nil),
+		"srv": thirdSrv.config(nil),
 	})
-	require.NoError(t, login(t, mgr, "agentbox", browserCallbacks(t, nil)))
+	require.NoError(t, login(t, mgr, "box", browserCallbacks(t, nil)))
 	require.NoError(t, login(t, mgr, "srv", browserCallbacks(t, nil)))
 	_, refreshes, _ := box.counters()
 	require.Equal(t, 1, refreshes, "a near-expiry drop host token is refreshed before opening the slot")
@@ -220,10 +220,10 @@ func TestMCPOAuthDrop_CaseA_DeadDropHostTokenFallsBack(t *testing.T) {
 	third := newFakeAuthServer(t, asOptions{})
 	thirdSrv := newFakeMCPServer(t, third, mcpOptions{})
 	mgr := newDropManager(t, map[string]ServerConfig{
-		"agentbox": boxSrv.config(nil),
-		"srv":      thirdSrv.config(nil),
+		"box": boxSrv.config(nil),
+		"srv": thirdSrv.config(nil),
 	})
-	require.NoError(t, login(t, mgr, "agentbox", browserCallbacks(t, nil)))
+	require.NoError(t, login(t, mgr, "box", browserCallbacks(t, nil)))
 	box.revokeAll()
 	require.NoError(t, login(t, mgr, "srv", browserCallbacks(t, nil)))
 	require.True(t, strings.HasPrefix(third.lastRedirectURI(), "http://127.0.0.1:"), third.lastRedirectURI())

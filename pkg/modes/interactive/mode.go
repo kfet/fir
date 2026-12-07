@@ -360,6 +360,7 @@ type mcpServerState struct {
 	seen       bool
 	kind       mcp.ServerEventKind
 	err        error
+	login      *mcp.PendingLogin
 	reconnects int
 }
 
@@ -402,6 +403,7 @@ func coalesceMCPServerEvents(ctx context.Context, ch <-chan mcp.ServerEvent, qui
 			st.seen = true
 			st.kind = ev.Kind
 			st.err = ev.Err
+			st.login = ev.Login
 			if timer == nil {
 				timer = time.NewTimer(quiet)
 			} else {
@@ -448,6 +450,14 @@ func buildMCPNotice(order []string, states map[string]*mcpServerState) (summary 
 			warnings = append(warnings, fmt.Sprintf("MCP server %q %s: %v", name, mcpStateWord(st.kind), st.err))
 			continue
 		}
+		if st.kind == mcp.ServerLoginPending && st.login != nil {
+			w := fmt.Sprintf("MCP server %q needs a new login: open %s", name, st.login.URL)
+			if st.login.UserCode != "" {
+				w += " and enter code " + st.login.UserCode
+			}
+			warnings = append(warnings, w)
+			continue
+		}
 		good = append(good, name+mcpSuffix(st))
 	}
 	if len(good) > 0 {
@@ -478,6 +488,8 @@ func mcpStateWord(k mcp.ServerEventKind) string {
 		return "connecting"
 	case mcp.ServerDisconnected:
 		return "disconnected"
+	case mcp.ServerLoginPending:
+		return "login pending"
 	}
 	return "unknown"
 }

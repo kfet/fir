@@ -72,3 +72,25 @@ func TestCoalesceReportsLateReady(t *testing.T) {
 		t.Fatal("late ready was never reported")
 	}
 }
+
+func TestBuildMCPNoticeLoginPending(t *testing.T) {
+	order := []string{"dev", "drop"}
+	states := map[string]*mcpServerState{
+		"dev":  {seen: true, kind: mcp.ServerLoginPending, login: &mcp.PendingLogin{URL: "https://x/a", UserCode: "AB-CD"}},
+		"drop": {seen: true, kind: mcp.ServerLoginPending, login: &mcp.PendingLogin{URL: "https://y/a"}},
+	}
+	summary, warnings := buildMCPNotice(order, states)
+	if summary != "" {
+		t.Errorf("summary = %q", summary)
+	}
+	want := []string{
+		`MCP server "dev" needs a new login: open https://x/a and enter code AB-CD`,
+		`MCP server "drop" needs a new login: open https://y/a`,
+	}
+	if len(warnings) != 2 || warnings[0] != want[0] || warnings[1] != want[1] {
+		t.Errorf("warnings = %v", warnings)
+	}
+	if mcpStateWord(mcp.ServerLoginPending) != "login pending" {
+		t.Error("state word")
+	}
+}

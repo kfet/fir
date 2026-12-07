@@ -578,6 +578,10 @@ func drainMCPEvents(sessionID string, done <-chan struct{}, events <-chan mcp.Se
 				} else {
 					firlog.Info("acp mcp: server disconnected", "session", sessionID, "server", ev.Name)
 				}
+			case mcp.ServerLoginPending:
+				// Clients see the link through the mcp_state event and
+				// agent_introspect; this is the log trail only.
+				firlog.Info("acp mcp: automatic login waiting", "session", sessionID, "server", ev.Name)
 			}
 		}
 	}
