@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.81.2] - 2026-12-06
+
+### Fixed
+- Release v1.81.1's tag was built from a commit that is not on `main`. v1.81.2 has the same changes, released from `main`.
+
 ## [1.81.1] - 2026-12-06
 
 ### Fixed
