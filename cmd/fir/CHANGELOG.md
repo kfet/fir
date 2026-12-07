@@ -2,10 +2,13 @@
 
 ## [Unreleased]
 
+## [1.81.1] - 2026-12-06
+
 ### Fixed
 - `self_handoff` keeps the session name, so `fir observe`/`fir send` by name reach the new session. The old transcript ends with a `handoff` entry naming the new session id, and the new header's `parentSession` points at the old file.
 
 ### Changed
+- Model catalog regenerated: added `huggingface/LiquidAI/LFM3-1.7B`, `huggingface/Qwen/Qwen3.8-Flash-Next`, `huggingface/Qwen/Qwen4-35B-A3B`, `mistral/zai-glm-5-4`, `opencode-go/glm-5.4`, `opencode-go/minimax-m4` +4 more (+19 on aggregators); removed `huggingface/deepseek-ai/DeepSeek-V3-0324` (+20 on aggregators); 108 models with changed pricing/limits.
 - `release` skill notes that Dependabot PRs may be open (`gh pr list`).
 
 ## [1.81.0] - 2026-12-02
