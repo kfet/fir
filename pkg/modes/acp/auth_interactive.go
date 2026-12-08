@@ -292,14 +292,26 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 	// Wait for the first signal: either OnAuth delivered a URL, the login
 	// finished early (cached creds / immediate error), or the request ctx
 	// was cancelled by the relay.
-	select {
-	case info := <-pending.authInfo:
+	needsRedirect := func(info pinoauth.AuthInfo) (acpsdk.AuthenticateResponse, error) {
 		pending.authURL.Store(info.URL)
 		firlog.Info("acp oauth interactive: auth url ready", "method", pl.methodID, "id", pending.id, "url", info.URL, "short_url", info.ShortURL)
 		return acpsdk.AuthenticateResponse{
 			Meta: toMeta(authResponseMeta(authStateNeedsRedirect, pending.id, info.URL, info.ShortURL, info.Instructions)),
 		}, nil
+	}
+	select {
+	case info := <-pending.authInfo:
+		return needsRedirect(info)
 	case err := <-pending.done:
+		// A login that produced a URL and then finished at once (loopback
+		// won) readies both channels and select picks either. The URL wins:
+		// the relay already expects call 2, which then reports the result.
+		select {
+		case info := <-pending.authInfo:
+			pending.done <- err
+			return needsRedirect(info)
+		default:
+		}
 		// Login finished without ever producing a URL.
 		pa.unregisterPendingAuth(pending.id, pending)
 		if err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,6 +73,9 @@ func TestForkVsExec_Startup(t *testing.T) {
 	forkPath := writeTestExt(t)
 	execPath := writeExecTestExt(t)
 
+	// Interleave the samples so load drift during the run hits both sides
+	// alike, and compare the fastest of each: scheduling noise only ever
+	// adds time.
 	const k = 7
 	var forkDurs, execDurs []time.Duration
 
@@ -94,12 +98,10 @@ func TestForkVsExec_Startup(t *testing.T) {
 		forkDurs = append(forkDurs, time.Since(start))
 		_ = p.Stop(context.Background())
 		_ = fs.Close()
-	}
 
-	for i := 0; i < k; i++ {
-		cfg := ExtProcConfig{Name: "forktest", Path: execPath, Scope: "project"}
-		p := NewProcess(cfg, sdkEnv, nil)
-		start := time.Now()
+		cfg = ExtProcConfig{Name: "forktest", Path: execPath, Scope: "project"}
+		p = NewProcess(cfg, sdkEnv, nil)
+		start = time.Now()
 		if err := p.Start(); err != nil {
 			t.Fatalf("exec Start: %v", err)
 		}
@@ -110,13 +112,12 @@ func TestForkVsExec_Startup(t *testing.T) {
 		_ = p.Stop(context.Background())
 	}
 
-	forkMed := median(forkDurs)
-	execMed := median(execDurs)
-	t.Logf("startup median: fork=%v exec=%v (speedup %.2fx)", forkMed, execMed,
-		float64(execMed)/float64(forkMed))
+	forkMin, execMin := slices.Min(forkDurs), slices.Min(execDurs)
+	t.Logf("startup: fork min=%v median=%v, exec min=%v median=%v (speedup %.2fx)",
+		forkMin, median(forkDurs), execMin, median(execDurs), float64(execMin)/float64(forkMin))
 
-	if forkMed >= execMed {
-		t.Errorf("expected forked startup faster than exec: fork=%v exec=%v", forkMed, execMed)
+	if forkMin >= execMin {
+		t.Errorf("expected forked startup faster than exec: fork=%v exec=%v", forkMin, execMin)
 	}
 }
 
