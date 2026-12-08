@@ -3019,7 +3019,7 @@ class Context:
         """Trigger the agent to continue without injecting any message."""
         self._call("continue_session", timeout=60.0)
 
-    def restart_session(self, prompt: str, prepend_context: str = "") -> None:
+    def restart_session(self, prompt: str, prepend_context: str = "", wait: bool = False) -> None:
         """Abort the in-flight stream and start a fresh session.
 
         Aborts any current LLM stream synchronously, clears the session
@@ -3053,10 +3053,17 @@ class Context:
             ``[SYS_EXT]``-wrapped user message via
             :py:meth:`AgentSession.PrependContext`. Empty string (the
             default) skips injection.
+        wait : bool, optional
+            Mark ``prompt`` as telling the new session to wait for the
+            user. fir refuses the restart (raises) while user messages are
+            unanswered, and replaces ``prompt`` with one that answers any
+            messages carried anyway.
         """
         params: dict[str, Any] = {"prompt": prompt}
         if prepend_context:
             params["prepend_context"] = prepend_context
+        if wait:
+            params["wait"] = True
         self._call("restart_session", params)
 
     def reload_extension(self, name: str, path: str | None = None) -> None:

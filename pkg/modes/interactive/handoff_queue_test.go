@@ -99,7 +99,7 @@ func newHandoffSession(t *testing.T) (*session.AgentSession, *extension.SessionB
 			mu.Lock()
 			aborting = true
 			mu.Unlock()
-			if err := bridge.RestartSession(handoffPromptText, "## Briefing\nline2\nline3"); err != nil {
+			if err := bridge.RestartSession(handoffPromptText, "## Briefing\nline2\nline3", false); err != nil {
 				return extension.ToolResult{}, err
 			}
 			return extension.ToolResult{Content: []ai.ToolResultContent{{Type: ai.ContentTypeText, Text: "handing off"}}}, nil

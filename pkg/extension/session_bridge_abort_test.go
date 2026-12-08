@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -151,14 +152,14 @@ func TestSessionBridge_RestartSession_TakesQueues(t *testing.T) {
 
 	a.FollowUp(msg("f1"))
 	a.Steer(msg("s1"))
-	if err := sb.RestartSession("p1", ""); err != nil {
+	if err := sb.RestartSession("p1", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if a.HasQueuedMessages() {
 		t.Fatal("RestartSession must take the queues off the agent")
 	}
 	a.FollowUp(msg("f2"))
-	if err := sb.RestartSession("p2", "b2"); err != nil {
+	if err := sb.RestartSession("p2", "b2", false); err != nil {
 		t.Fatal(err)
 	}
 	req, ok := sb.TakePendingRestart()
@@ -240,7 +241,7 @@ func TestSessionBridge_RestartSession_CarriesUnanswered(t *testing.T) {
 			a.ReplaceMessages(tc.history)
 			a.FollowUp(user("f1"))
 			a.Steer(user("s1"))
-			if err := sb.RestartSession("p", ""); err != nil {
+			if err := sb.RestartSession("p", "", false); err != nil {
 				t.Fatal(err)
 			}
 			req, ok := sb.TakePendingRestart()
@@ -263,7 +264,7 @@ func TestSessionBridge_RestartSession_ChainedSkipsHandoffPrompt(t *testing.T) {
 	user := func(s string) agent.AgentMessage { return agent.NewAgentMessage(ai.NewUserMsg(s, 0)) }
 
 	a.ReplaceMessages([]agent.AgentMessage{user("q")})
-	if err := sb.RestartSession("HANDOFF", ""); err != nil {
+	if err := sb.RestartSession("HANDOFF", "", false); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := sb.TakePendingRestart()
@@ -271,7 +272,7 @@ func TestSessionBridge_RestartSession_ChainedSkipsHandoffPrompt(t *testing.T) {
 		t.Fatalf("first handoff carried %d, want 1", len(first.Carried))
 	}
 	a.ReplaceMessages([]agent.AgentMessage{user("[SYS_EXT]\nb\n[/SYS_EXT]"), user("HANDOFF"), first.Carried[0], user("q2")})
-	if err := sb.RestartSession("HANDOFF", ""); err != nil {
+	if err := sb.RestartSession("HANDOFF", "", false); err != nil {
 		t.Fatal(err)
 	}
 	req, _ := sb.TakePendingRestart()
@@ -315,14 +316,14 @@ func TestSessionBridge_RestartSession_RepeatedTextIsNewMessage(t *testing.T) {
 		Content: []ai.AssistantContent{{Text: &ai.TextContent{Type: "text", Text: "ok"}}}}))
 
 	a.ReplaceMessages([]agent.AgentMessage{user("continue", 1)})
-	if err := sb.RestartSession("HANDOFF", ""); err != nil {
+	if err := sb.RestartSession("HANDOFF", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := sb.TakePendingRestart(); carriedTexts(req) != "continue" {
 		t.Fatalf("first handoff carried %q", carriedTexts(req))
 	}
 	a.ReplaceMessages([]agent.AgentMessage{user("HANDOFF", 2), user("continue", 1), answer, user("continue", 5)})
-	if err := sb.RestartSession("HANDOFF", ""); err != nil {
+	if err := sb.RestartSession("HANDOFF", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := sb.TakePendingRestart(); carriedTexts(req) != "continue" {
@@ -338,7 +339,7 @@ func TestSessionBridge_RestartSession_LateMessageAfterQueued(t *testing.T) {
 	user := func(s string, ts int64) agent.AgentMessage { return agent.NewAgentMessage(ai.NewUserMsg(s, ts)) }
 	a.ReplaceMessages([]agent.AgentMessage{user("u1", 1)})
 	a.FollowUp(user("f1", 2))
-	if err := sb.RestartSession("p", ""); err != nil {
+	if err := sb.RestartSession("p", "", false); err != nil {
 		t.Fatal(err)
 	}
 	a.ReplaceMessages([]agent.AgentMessage{user("u1", 1), user("late", time.Now().Add(time.Hour).UnixMilli())})
@@ -355,7 +356,7 @@ func TestSessionBridge_RestartSession_InFlightCarriedIsNoted(t *testing.T) {
 	a, sb := newRestartBridge(t)
 	a.ReplaceMessages([]agent.AgentMessage{agent.NewAgentMessage(ai.NewUserMsg("q", 7))})
 	a.FollowUp(agent.NewAgentMessage(ai.NewUserMsg("f", 8)))
-	if err := sb.RestartSession("p", ""); err != nil {
+	if err := sb.RestartSession("p", "", false); err != nil {
 		t.Fatal(err)
 	}
 	req, _ := sb.TakePendingRestart()
@@ -371,7 +372,7 @@ func TestSessionBridge_RestartSession_InFlightCarriedIsNoted(t *testing.T) {
 	}
 	// The noted copy is what the new session holds; it is not re-carried.
 	a.ReplaceMessages([]agent.AgentMessage{agent.NewAgentMessage(ai.NewUserMsg("p", 9)), req.Carried[0], req.Carried[1]})
-	if err := sb.RestartSession("p", ""); err != nil {
+	if err := sb.RestartSession("p", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := sb.TakePendingRestart(); len(req.Carried) != 0 {
@@ -398,5 +399,130 @@ func TestWithCarriedNote(t *testing.T) {
 	}
 	if again := withCarriedNote(b); len(again.AsUser().Content.([]any)) != 2 {
 		t.Fatal("blocks noted twice")
+	}
+}
+
+// TestSessionBridge_RestartSession_WaitRejectedWhenUnanswered: a wait
+// handoff while the user is owed an answer would leave the new session
+// idle and the user unanswered; it is refused with instructions.
+func TestSessionBridge_RestartSession_WaitRejectedWhenUnanswered(t *testing.T) {
+	a, sb := newRestartBridge(t)
+	a.ReplaceMessages([]agent.AgentMessage{agent.NewAgentMessage(ai.NewUserMsg("q", 0))})
+	err := sb.RestartSession("WAIT", "", true)
+	if !errors.Is(err, ErrUnansweredWait) {
+		t.Fatalf("err = %v, want ErrUnansweredWait", err)
+	}
+	if !strings.Contains(err.Error(), "Answer the user's last message as text, then call self_handoff again") {
+		t.Fatalf("error lacks the fix: %v", err)
+	}
+	if _, ok := sb.TakePendingRestart(); ok {
+		t.Fatal("refused restart must not be pending")
+	}
+}
+
+// TestSessionBridge_RestartSession_WaitRejectedWhenQueued: a queued message
+// is unanswered too.
+func TestSessionBridge_RestartSession_WaitRejectedWhenQueued(t *testing.T) {
+	a, sb := newRestartBridge(t)
+	a.FollowUp(agent.NewAgentMessage(ai.NewUserMsg("later", 0)))
+	if err := sb.RestartSession("WAIT", "", true); !errors.Is(err, ErrUnansweredWait) {
+		t.Fatalf("err = %v, want ErrUnansweredWait", err)
+	}
+	if a.FollowUpQueueLen() != 1 {
+		t.Fatal("refused restart must leave the queue alone")
+	}
+}
+
+// TestSessionBridge_RestartSession_WaitAllowedWhenAnswered: once the
+// question is answered as text, wait is fine and keeps its prompt.
+func TestSessionBridge_RestartSession_WaitAllowedWhenAnswered(t *testing.T) {
+	a, sb := newRestartBridge(t)
+	ans := ai.NewAssistantMsg(ai.AssistantMessage{
+		Content:    []ai.AssistantContent{{Text: &ai.TextContent{Type: "text", Text: "which one?"}}},
+		StopReason: ai.StopReasonStop,
+	})
+	a.ReplaceMessages([]agent.AgentMessage{agent.NewAgentMessage(ai.NewUserMsg("q", 0)), agent.NewAgentMessage(ans)})
+	if err := sb.RestartSession("WAIT", "", true); err != nil {
+		t.Fatal(err)
+	}
+	req, ok := sb.TakePendingRestart()
+	if !ok || len(req.Carried) != 0 || req.PromptFor(req.Carried) != "WAIT" {
+		t.Fatalf("req = %+v", req)
+	}
+}
+
+// TestRestartRequest_PromptFor: a wait prompt is replaced when messages
+// are carried (they arrived after the check); a resume prompt is kept.
+func TestRestartRequest_PromptFor(t *testing.T) {
+	carried := []agent.AgentMessage{agent.NewAgentMessage(ai.NewUserMsg("q", 0))}
+	got := RestartRequest{Prompt: "WAIT", Wait: true}.PromptFor(carried)
+	if got != session.CarriedAnswerPrompt(1) || strings.Contains(got, "Do nothing") {
+		t.Fatalf("wait+carried prompt = %q", got)
+	}
+	if !strings.Contains(got, "Answer them now") {
+		t.Fatalf("prompt must say to answer: %q", got)
+	}
+	if got := (RestartRequest{Prompt: "WAIT", Wait: true}).PromptFor(nil); got != "WAIT" {
+		t.Fatalf("wait without carried = %q", got)
+	}
+	if got := (RestartRequest{Prompt: "GO"}).PromptFor(carried); got != "GO" {
+		t.Fatalf("resume prompt = %q", got)
+	}
+}
+
+// TestUnansweredUserMessages_SkipsRestartPrompt: a replaced restart prompt
+// is machinery and never carried by a chained handoff.
+func TestUnansweredUserMessages_SkipsRestartPrompt(t *testing.T) {
+	msgs := []agent.AgentMessage{agent.NewAgentMessage(ai.NewUserMsg(session.CarriedAnswerPrompt(1), 0))}
+	if got := unansweredUserMessages(msgs, "", nil); len(got) != 0 {
+		t.Fatalf("carried restart prompt: %+v", got)
+	}
+}
+
+// TestSessionBridge_RestartSession_WaitSeesStreamingAnswer: the answer and
+// the self_handoff call share one assistant message, which the agent may not
+// have applied to history yet; it still counts as the answer.
+func TestSessionBridge_RestartSession_WaitSeesStreamingAnswer(t *testing.T) {
+	model := &ai.Model{Provider: "test", ID: "m", ContextWindow: 100000}
+	release := make(chan struct{})
+	streamFn := func(_ *ai.Model, _ ai.Context, _ *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			msg := &ai.AssistantMessage{
+				Role:     ai.RoleAssistant,
+				Provider: model.Provider,
+				Model:    model.ID,
+				Content:  []ai.AssistantContent{{Text: &ai.TextContent{Type: "text", Text: "which one?"}}},
+			}
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventStart, Partial: msg})
+			<-release
+			msg.StopReason = ai.StopReasonStop
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Message: msg})
+			stream.End(nil)
+		}()
+		return stream
+	}
+	a := agent.NewAgent(agent.AgentOptions{InitialState: &agent.AgentState{Model: model}, StreamFn: streamFn})
+	sess := session.NewAgentSession(session.AgentSessionOptions{
+		Agent:          a,
+		SessionStore:   store.InMemorySessionStore(),
+		ResourceLoader: &stubResourceLoader{},
+		Cwd:            t.TempDir(),
+	})
+	sb := NewSessionBridge(sess)
+	sb.SetRestartFn(func() {})
+	streaming := make(chan struct{})
+	var once sync.Once
+	a.Subscribe(func(e agent.AgentEvent) {
+		if e.Type == agent.EventMessageStart && e.Message != nil && e.Message.AsAssistant() != nil {
+			once.Do(func() { close(streaming) })
+		}
+	})
+	done := make(chan struct{})
+	go func() { _ = a.Prompt("q"); close(done) }()
+	t.Cleanup(func() { close(release); <-done; sess.Close() })
+	<-streaming
+	if err := sb.RestartSession("WAIT", "", true); err != nil {
+		t.Fatal(err)
 	}
 }

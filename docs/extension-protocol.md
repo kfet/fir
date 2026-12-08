@@ -728,6 +728,7 @@ the first user-typed message of the new context. Used by the
 |-------------------|--------|----------------------------------------------------------------------------------------------------|
 | `prompt`          | string | Required. First user-typed message of the fresh session (e.g. "Continue from the handoff above."). |
 | `prepend_context` | string | Optional. Injected into the fresh session as a `[SYS_EXT]`-wrapped user message ahead of `prompt`. |
+| `wait`            | bool   | Optional. `prompt` tells the new session to wait for the user. Refused with a JSON-RPC error (message contains `next_step=wait` and says to answer the user as text first) while user messages are unanswered or queued; if messages are carried anyway, `prompt` is replaced with one telling the new session to answer them. |
 
 ```json
 {"jsonrpc":"2.0","id":1013,"method":"restart_session","params":{"prompt":"Continue from the handoff briefing above.","prepend_context":"# Self-Handoff\n…briefing body…"}}
@@ -746,7 +747,8 @@ handoff's prompt excluded) follow it, each prefixed with a note that the
 handoff already happened and carried at most once; then the carried queued
 messages, in order (a message that arrived while the turn unwound comes
 last). The user sees one line "N unanswered messages carried into
-the new session". This RPC
+the new session" (in ACP mode a notice session update, never agent
+message text). This RPC
 is the primitive behind the `handoff` builtin extension's `self_handoff`
 tool — the briefing is carried via `prepend_context`, no filesystem
 artifact is written.

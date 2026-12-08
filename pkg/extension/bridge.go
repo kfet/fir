@@ -644,7 +644,7 @@ func (b *Bridge) handleInbound(req *Request, codec *Codec, api BridgeAPI) {
 				break
 			}
 		}
-		if err := api.RestartSession(p.Prompt, p.PrependContext); err != nil {
+		if err := api.RestartSession(p.Prompt, p.PrependContext, p.Wait); err != nil {
 			rpcErr = &Error{Code: -32000, Message: err.Error()}
 		} else {
 			result = okTrue

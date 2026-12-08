@@ -641,6 +641,19 @@ class TestDemoTools(DemoTestCase):
         self.assertEqual(msg["params"]["prompt"], "read /tmp/h.md")
         # prepend_context omitted when empty (SDK filters it out).
         self.assertNotIn("prepend_context", msg["params"])
+        self.assertNotIn("wait", msg["params"])
+        fake.stop()
+
+    def test_restart_demo_with_wait(self) -> None:
+        fake = FakeFir()
+        self.start_demo_ext(fake)
+        fake.send_init()
+        fake.send_tool_call(
+            2, "restart_demo", {"prompt": "p", "confirm": "yes-really", "wait": True}
+        )
+        msg = fake.wait_for_method("restart_session")
+        assert msg is not None
+        self.assertIs(msg["params"]["wait"], True)
         fake.stop()
 
     def test_restart_demo_with_prepend_context(self) -> None:

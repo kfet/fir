@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"sort"
@@ -538,7 +539,7 @@ func (b *SessionBridge) SetRestartFn(fn RestartFn) {
 // clear + optional prepend-context + prompt submission + carried queue)
 // asynchronously. Returns an error when no RestartFn is registered (the
 // current mode does not support restart).
-func (b *SessionBridge) RestartSession(prompt, prependContext string) error {
+func (b *SessionBridge) RestartSession(prompt, prependContext string, wait bool) error {
 	b.restartMu.RLock()
 	fn := b.restartFn
 	b.restartMu.RUnlock()
@@ -550,8 +551,14 @@ func (b *SessionBridge) RestartSession(prompt, prependContext string) error {
 	// history, which the restart then erases. This store happens-before
 	// Abort, which happens-before the in-flight Prompt() returns, so an
 	// inline consumer (ACP) always observes it without racing fn.
-	req := &RestartRequest{Prompt: prompt, PrependContext: prependContext, requestedAt: time.Now().UnixMilli()}
+	req := &RestartRequest{Prompt: prompt, PrependContext: prependContext, Wait: wait, requestedAt: time.Now().UnixMilli()}
 	b.restartMu.Lock()
+	if wait {
+		if n := b.unansweredCountLocked(); n > 0 {
+			b.restartMu.Unlock()
+			return fmt.Errorf("%w: %d user message(s) not answered yet. Answer the user's last message as text, then call self_handoff again", ErrUnansweredWait, n)
+		}
+	}
 	if b.session != nil && b.session.Agent != nil {
 		req.Carried = b.session.TakeQueuedMessages()
 	}
@@ -572,6 +579,28 @@ func (b *SessionBridge) RestartSession(prompt, prependContext string) error {
 	// to acquire UI locks that the dispatcher must not block on.
 	go fn()
 	return nil
+}
+
+// ErrUnansweredWait refuses a wait restart while the user is owed an answer:
+// the new session would be told to do nothing and the user never answered.
+var ErrUnansweredWait = errors.New("cannot hand off with next_step=wait")
+
+// unansweredCountLocked counts the user messages a restart would carry:
+// unanswered history plus queued messages. Caller holds restartMu.
+func (b *SessionBridge) unansweredCountLocked() int {
+	if b.session == nil || b.session.Agent == nil {
+		return 0
+	}
+	a := b.session.Agent
+	st := a.State()
+	msgs := st.Messages
+	// The agent applies events asynchronously: the assistant message that
+	// answers and calls the tool may still be the stream message.
+	if st.StreamMessage != nil {
+		msgs = append(msgs[:len(msgs):len(msgs)], *st.StreamMessage)
+	}
+	n := len(unansweredUserMessages(msgs, b.lastRestartPrompt, b.lastCarried))
+	return n + a.SteeringQueueLen() + a.FollowUpQueueLen()
 }
 
 // unansweredUserMessages returns the plain user messages that follow the
@@ -597,7 +626,7 @@ func unansweredUserMessages(msgs []agent.AgentMessage, skip string, carried map[
 		if m.Custom != nil || u == nil {
 			continue
 		}
-		if text, ok := u.Content.(string); ok && (strings.HasPrefix(text, "[SYS_EXT]") || sections.IsUpdate(text) || (skip != "" && text == skip)) {
+		if text, ok := u.Content.(string); ok && (strings.HasPrefix(text, "[SYS_EXT]") || strings.HasPrefix(text, session.RestartPromptPrefix) || sections.IsUpdate(text) || (skip != "" && text == skip)) {
 			continue
 		}
 		if _, done := carried[carryKey(m)]; done {
@@ -650,6 +679,10 @@ func carryKey(m agent.AgentMessage) string {
 type RestartRequest struct {
 	Prompt         string
 	PrependContext string
+	// Wait is set when the caller asked the new session to wait for the
+	// user. If messages are carried anyway, Prompt is replaced with
+	// session.CarriedAnswerPrompt so the new session answers them.
+	Wait bool
 	// Carried holds the messages that were queued (steering first, then
 	// follow-ups, each in enqueue order) when the restart was requested.
 	// They belong to the new session: deliver them after Prompt.
@@ -657,6 +690,16 @@ type RestartRequest struct {
 	// requestedAt (Unix ms) splits unanswered history: messages newer than
 	// the request arrived while the aborted turn unwound, after Carried.
 	requestedAt int64
+}
+
+// PromptFor returns the prompt that starts the new session when carried
+// messages are delivered after it: a wait prompt would tell the new session
+// to do nothing while the user is owed an answer, so it is replaced.
+func (r RestartRequest) PromptFor(carried []agent.AgentMessage) string {
+	if r.Wait && len(carried) > 0 {
+		return session.CarriedAnswerPrompt(len(carried))
+	}
+	return r.Prompt
 }
 
 // TakePendingRestart returns and clears any restart request recorded by

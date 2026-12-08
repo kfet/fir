@@ -165,6 +165,10 @@ type reportProgressParams struct {
 type restartSessionParams struct {
 	Prompt         string `json:"prompt"`
 	PrependContext string `json:"prepend_context,omitempty"`
+	// Wait marks a restart whose new session should wait for the user.
+	// It is refused while user messages are unanswered, and if messages
+	// are carried anyway the prompt is replaced with one that answers them.
+	Wait bool `json:"wait,omitempty"`
 }
 
 // branchToParams maps to "branch_to".

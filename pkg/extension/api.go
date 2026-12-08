@@ -101,7 +101,9 @@ type BridgeAPI interface {
 	// the rest (clear + PrependContext + Prompt) happens asynchronously.
 	// Callers therefore must not rely on any state from the *current* turn
 	// surviving.
-	RestartSession(prompt, prependContext string) error
+	// wait=true marks a restart whose new session waits for the user; it
+	// returns ErrUnansweredWait while user messages are unanswered.
+	RestartSession(prompt, prependContext string, wait bool) error
 	// BranchTo forks the conversation at entryID (an ancestor of the
 	// current leaf, or "root") with summary as a branch_summary entry; the
 	// old branch stays in the tree. Mid-turn it applies after the current

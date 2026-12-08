@@ -1367,7 +1367,7 @@ func (n *noopBridgeAPI) Introspect() session.Introspection {
 	return session.Introspection{}
 }
 func (n *noopBridgeAPI) GetObservableStore() *store.ObservableStore { return nil }
-func (n *noopBridgeAPI) RestartSession(_, _ string) error           { return nil }
+func (n *noopBridgeAPI) RestartSession(_, _ string, _ bool) error   { return nil }
 func (n *noopBridgeAPI) BranchTo(_, _ string) error                 { return nil }
 func (n *noopBridgeAPI) ReloadExtension(_ string) error             { return nil }
 func (n *noopBridgeAPI) ReloadResources() error                     { return nil }
@@ -2023,7 +2023,7 @@ func TestRunPendingHandoffs_RunsHandoff(t *testing.T) {
 
 	bridge := extension.NewSessionBridge(sess)
 	bridge.SetRestartFn(func() {})
-	if err := bridge.RestartSession("Continue from the handoff briefing above.", "## Briefing\nline2\nline3"); err != nil {
+	if err := bridge.RestartSession("Continue from the handoff briefing above.", "## Briefing\nline2\nline3", false); err != nil {
 		t.Fatalf("RestartSession: %v", err)
 	}
 

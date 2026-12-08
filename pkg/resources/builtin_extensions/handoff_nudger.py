@@ -118,7 +118,8 @@ is the cheapest moment to cut over to a fresh session.""",
 
 _NOTE_TAIL = """
 
-ACTION: finish the immediate request, then call `self_handoff` with a curated \
+ACTION: finish the immediate request and post your answer as text first, then \
+call `self_handoff` with a curated \
 briefing: project/branch, what is done, what is in flight with file:line anchors, \
 decisions worth keeping, running services, concrete next steps. Bookmark anything \
 the next agent must not lose before you go. Do not start new open-ended work here."""

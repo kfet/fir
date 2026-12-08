@@ -660,7 +660,11 @@ func (m *InteractiveMode) handleHandoff(bridge *extension.SessionBridge) {
 	if !ok {
 		return
 	}
-	m.startNewSession(req.Prompt, req.PrependContext, true, req.Carried)
+	carried := req.Carried
+	if m.session != nil {
+		carried = append(carried, m.session.TakeQueuedMessages()...)
+	}
+	m.startNewSession(req.PromptFor(carried), req.PrependContext, true, carried)
 }
 
 // handoffNoticeText is the in-line rule appended to the chat transcript when a

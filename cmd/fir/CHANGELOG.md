@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- `self_handoff` refuses `next_step=wait` while user messages are unanswered and says to answer as text first; `restart_session` gains a `wait` param.
+- A wait handoff that still carries messages tells the new session to answer them instead of "do nothing".
+- ACP: the "N unanswered messages carried" handoff notice is a notice update, not agent message text the relay posts as a reply.
+- Context-pressure handoff nudge says to post the answer as text before calling `self_handoff`.
+
 ## [1.86.0] - 2026-12-08
 
 ### Added

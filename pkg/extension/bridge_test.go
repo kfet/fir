@@ -246,7 +246,7 @@ func (m *mockBridgeAPI) BranchTo(entryID, summary string) error {
 }
 
 // restartCalls / restartErr are used by TestBridge_RestartSession.
-func (m *mockBridgeAPI) RestartSession(prompt, prependContext string) error {
+func (m *mockBridgeAPI) RestartSession(prompt, prependContext string, wait bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.restartPrompts = append(m.restartPrompts, prompt)
@@ -1157,7 +1157,7 @@ func TestBridge_RestartSession_PropagatesError(t *testing.T) {
 func TestSessionBridge_RestartSession_NoCallback(t *testing.T) {
 	// Without a registered RestartFn, RestartSession must error.
 	sb := &SessionBridge{}
-	if err := sb.RestartSession("x", ""); err == nil {
+	if err := sb.RestartSession("x", "", false); err == nil {
 		t.Fatal("expected error when no RestartFn is registered")
 	}
 }
@@ -1172,7 +1172,7 @@ func TestSessionBridge_RestartSession_InvokesCallback(t *testing.T) {
 		}
 		got <- req
 	})
-	if err := sb.RestartSession("hello", "briefing"); err != nil {
+	if err := sb.RestartSession("hello", "briefing", false); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	select {
@@ -1368,7 +1368,7 @@ func TestSessionBridge_TakePendingRestart(t *testing.T) {
 	// RestartSession records the request synchronously (before any async
 	// callback runs), so it is observable immediately afterwards.
 	sb.SetRestartFn(func() {})
-	if err := sb.RestartSession("go", "briefing"); err != nil {
+	if err := sb.RestartSession("go", "briefing", false); err != nil {
 		t.Fatalf("RestartSession: %v", err)
 	}
 	req, ok := sb.TakePendingRestart()

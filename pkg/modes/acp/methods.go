@@ -328,12 +328,14 @@ func (pa *firAgent) runPendingHandoffs(sessionID string, entry *firSession) {
 			return
 		}
 		if n := len(carried); n > 0 {
-			pa.sendAgentMessage(sessionID, session.CarriedQueueNotice(n))
+			// A status notice, never agent text: relays post agent text
+			// as the reply.
+			pa.sendNotice(sessionID, "info", "handoff_carried", session.CarriedQueueNotice(n))
 		}
 		if req.PrependContext != "" {
 			entry.session.PrependContext(req.PrependContext)
 		}
-		if err := entry.session.PromptWithCarried(req.Prompt, carried); err != nil {
+		if err := entry.session.PromptWithCarried(req.PromptFor(carried), carried); err != nil {
 			pa.sendAgentMessage(sessionID, fmt.Sprintf("Handoff: continuation prompt failed: %v", err))
 			return
 		}

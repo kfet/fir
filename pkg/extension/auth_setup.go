@@ -213,7 +213,7 @@ func (n *nopBridgeAPI) GetObservableStore() *store.ObservableStore { return nil 
 func (n *nopBridgeAPI) BranchTo(_, _ string) error {
 	return fmt.Errorf("branch_to not available outside a session")
 }
-func (n *nopBridgeAPI) RestartSession(_, _ string) error {
+func (n *nopBridgeAPI) RestartSession(_, _ string, _ bool) error {
 	return fmt.Errorf("session restart not available outside a session")
 }
 

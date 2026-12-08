@@ -1255,9 +1255,13 @@ def _validate_next_step(raw: Any) -> tuple[str | None, str]:
     return (None, step)
 
 
+def _is_wait(step: str) -> bool:
+    return step.strip("`'\". ").lower() == "wait"
+
+
 def _continue_prompt(step: str) -> str:
     """Build the restart prompt: resume with ``step``, or wait for the user."""
-    if step.strip("`'\". ").lower() == "wait":
+    if _is_wait(step):
         return _WAIT_PROMPT
     return _RESUME_PROMPT.format(step=step)
 
@@ -1292,8 +1296,13 @@ def self_handoff(params: dict, ctx: fir_ext.Context) -> dict:
         ctx.restart_session(
             _continue_prompt(step),
             prepend_context=normalised,
+            wait=_is_wait(step),
         )
     except Exception as exc:
+        if "next_step=wait" in str(exc):
+            # Refused: the user is owed an answer. fir's message says
+            # what to do (answer as text, then call self_handoff again).
+            return _err(f"self_handoff: {exc}")
         return _err(
             "self_handoff is not available in this session's mode "
             "(it requires session-restart support, e.g. interactive or "

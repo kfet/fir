@@ -100,7 +100,7 @@ func newHandoffSession(t *testing.T) (*session.AgentSession, *extension.SessionB
 			mu.Lock()
 			aborting = true
 			mu.Unlock()
-			if err := bridge.RestartSession(handoffPromptText, "## Briefing\nline2\nline3"); err != nil {
+			if err := bridge.RestartSession(handoffPromptText, "## Briefing\nline2\nline3", false); err != nil {
 				return extension.ToolResult{}, err
 			}
 			return extension.ToolResult{Content: []ai.ToolResultContent{{Type: ai.ContentTypeText, Text: "handing off"}}}, nil
@@ -212,10 +212,18 @@ func TestRunPendingHandoffs_CarriesQueuedFollowUp(t *testing.T) {
 		t.Fatal("queue should be drained in the new session")
 	}
 
-	var sawNotice bool
+	// The notice is status, not agent text: a relay posts agent text as
+	// the reply.
 	for _, u := range mc.getUpdates() {
 		if c := u.Update.AgentMessageChunk; c != nil && c.Content.Text != nil &&
-			strings.Contains(c.Content.Text.Text, "2 unanswered messages carried into the new session") {
+			strings.Contains(c.Content.Text.Text, "carried into the new session") {
+			t.Fatalf("carried notice streamed as agent message text: %q", c.Content.Text.Text)
+		}
+	}
+	var sawNotice bool
+	for _, n := range mc.noticesOf(NoticeMethod) {
+		if p, ok := n.params.(noticeParams); ok && p.Kind == "handoff_carried" &&
+			p.Text == "2 unanswered messages carried into the new session" {
 			sawNotice = true
 		}
 	}

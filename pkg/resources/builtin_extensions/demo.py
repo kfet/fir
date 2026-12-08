@@ -165,6 +165,7 @@ def inject_message(params: dict, ctx: fir_ext.Context) -> fir_ext.OkResult:
             "prompt": {"type": "string"},
             "confirm": {"type": "string"},
             "prepend_context": {"type": "string"},
+            "wait": {"type": "boolean"},
         },
         "required": ["prompt"],
     },
@@ -173,8 +174,14 @@ def restart_demo(params: dict, ctx: fir_ext.Context) -> dict:
     if params.get("confirm") != "yes-really":
         return {"ok": False, "skipped": True}
     # restart_session: optional prepend_context demonstrates the
-    # [SYS_EXT]-wrapped briefing carried into the new session.
-    ctx.restart_session(params["prompt"], prepend_context=params.get("prepend_context", ""))
+    # [SYS_EXT]-wrapped briefing carried into the new session; wait=True
+    # marks a "wait for the user" prompt (refused while messages are
+    # unanswered).
+    ctx.restart_session(
+        params["prompt"],
+        prepend_context=params.get("prepend_context", ""),
+        wait=bool(params.get("wait", False)),
+    )
     return {"ok": True}
 
 

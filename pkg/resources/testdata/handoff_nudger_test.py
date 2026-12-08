@@ -87,6 +87,7 @@ class HandoffNudgerTest(unittest.TestCase):
         ctx.prepend.assert_called_once()
         note = ctx.prepend.call_args[0][0]
         self.assertIn("self_handoff", note)
+        self.assertIn("post your answer as text first, then", note)
         self.assertIn("600,000 tokens", note)
         self.assertIn("(60% of a 1,000,000 window)", note)
         self.assertIn("Auto-compaction", note)

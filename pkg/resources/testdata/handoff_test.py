@@ -74,6 +74,8 @@ class _StubContext:
         self.restart_calls: list[tuple[str, str]] = []
         self.user_messages: list[str] = []
         self.raise_on_restart = raise_on_restart
+        self.restart_waits: list[bool] = []
+        self.unanswered = False
         self.observable_writes: list[tuple[str, str, str]] = []
         self._session_file = session_file
         self._session_id = session_id
@@ -89,10 +91,17 @@ class _StubContext:
             raise RuntimeError("simulated side_query failure")
         return self._side_query_reply
 
-    def restart_session(self, prompt: str, prepend_context: str = "") -> None:
+    def restart_session(self, prompt: str, prepend_context: str = "", wait: bool = False) -> None:
         if self.raise_on_restart:
             raise RuntimeError("simulated restart failure")
+        if wait and self.unanswered:
+            raise RuntimeError(
+                "cannot hand off with next_step=wait: 1 user message(s) not "
+                "answered yet. Answer the user's last message as text, then "
+                "call self_handoff again"
+            )
         self.restart_calls.append((prompt, prepend_context))
+        self.restart_waits.append(wait)
 
     def send_user_message(self, content: str, deliver_as: str | None = None) -> None:
         del deliver_as
@@ -263,6 +272,25 @@ class TestSelfHandoffHandler(unittest.TestCase):
             self.assertIn("do not repeat the previous agent's question", prompt)
             self.assertNotIn("Resume now", prompt)
             self.assertIn("not a user message", prompt.lower())
+            self.assertEqual(ctx.restart_waits, [True])
+
+    def test_resume_next_step_is_not_wait(self) -> None:
+        ctx = _StubContext()
+        self.handoff.self_handoff({"content": _good_content(), "next_step": "run make"}, ctx)
+        self.assertEqual(ctx.restart_waits, [False])
+
+    def test_wait_with_unanswered_message_is_rejected(self) -> None:
+        """Regression: a wait handoff with the user's message unanswered
+        left the new session told to do nothing. fir refuses it; the tool
+        error must tell the model to answer as text first."""
+        ctx = _StubContext()
+        ctx.unanswered = True
+        result = self.handoff.self_handoff({"content": _good_content(), "next_step": "wait"}, ctx)
+        self.assertTrue(result.get("is_error"))
+        text = result["content"][0]["text"]
+        self.assertIn("Answer the user's last message as text, then call self_handoff again", text)
+        self.assertNotIn("not available in this session's mode", text)
+        self.assertEqual(ctx.restart_calls, [])
 
     def test_schema_requires_next_step(self) -> None:
         self.assertEqual(self.handoff._TOOL_PARAMS["required"], ["content", "next_step"])

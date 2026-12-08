@@ -877,6 +877,23 @@ func CarriedQueueNotice(n int) string {
 	return fmt.Sprintf("%d %s carried into the new session", n, noun)
 }
 
+// RestartPromptPrefix starts every prompt fir or the handoff extension
+// submits to begin a restarted session; such a prompt is machinery, never
+// carried as an unanswered user message.
+const RestartPromptPrefix = "[fir: session restarted"
+
+// CarriedAnswerPrompt replaces a handoff's "wait for the user" prompt when
+// n unanswered user messages are carried into the new session: the user is
+// owed an answer, so the new session must not sit idle.
+func CarriedAnswerPrompt(n int) string {
+	what := "The user message after this one was"
+	if n != 1 {
+		what = fmt.Sprintf("The %d user messages after this one were", n)
+	}
+	return RestartPromptPrefix + " by a context handoff. This is not a user message.] " +
+		what + " sent before the handoff and not answered yet. Answer them now, as text."
+}
+
 // DiscardedQueueNotice is shown when a clean restart (/new) drops n queued
 // messages, so the loss is never silent.
 func DiscardedQueueNotice(n int) string {
