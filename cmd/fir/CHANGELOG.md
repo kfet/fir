@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- `wt` skill: spawned agents run at low priority (systemd `agents.slice`, `taskpolicy -b`, or `nice -n 15`); `WT_WRAP` overrides, `WT_WRAP=none` disables.
+
+### Fixed
+- Extension OAuth with device code: the token exchange no longer fails rarely with "context canceled" when the browser callback wins the race.
+
 ## [1.85.0] - 2026-12-08
 
 ### Added
@@ -15,8 +21,6 @@
 ## [1.84.0] - 2026-12-08
 
 ### Added
-
-- `wt` skill: spawned agents run at low priority (systemd `agents.slice`, `taskpolicy -b`, or `nice -n 15`); `WT_WRAP` overrides, `WT_WRAP=none` disables.
 - MCP server config `"deferred": true`: fir connects and handles auth, re-login, health and instructions as usual but keeps the server's tools off the model's tool list; extensions reach them via `list_tools` (`deferred`, `server` fields) and `call_tool`.
 - `mcp_lazy` builtin extension: serves deferred MCP servers through `toolbox_search`/`toolbox_call` plus an optional hot set of real tools, with a side-model catalogue cached on disk; no transport or credentials of its own.
 
@@ -24,8 +28,6 @@
 - Model catalog regenerated: added `amazon-bedrock/jp.anthropic.claude-sonnet-5-5` (+3 on aggregators); removed 1 aggregator model; 14 models with changed pricing/limits.
 
 ### Fixed
-
-- Extension OAuth with device code: the token exchange no longer fails rarely with "context canceled" when the browser callback wins the race.
 - Extension `list_tools`/`call_tool` raced concurrent tool-list updates (e.g. an MCP server connecting); the session now hands out a locked snapshot.
 
 ## [1.83.0] - 2026-12-07
