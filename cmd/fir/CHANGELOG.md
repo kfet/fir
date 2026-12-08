@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.86.0] - 2026-12-08
+
 ### Added
 - `wt` skill: spawned agents run at low priority (systemd `agents.slice`, `taskpolicy -b`, or `nice -n 15`); `WT_WRAP` overrides, `WT_WRAP=none` disables.
+
+### Changed
+- Model catalog regenerated: added 3 openrouter models (`google/gemma-4-31b-it:tee`, `qwen/qwen3.5-27b:tee`, `qwen/qwen3.6-27b:tee`); changed pricing for openrouter: deepseek/deepseek-v4-pro, deepseek/deepseek-v4-pro-0813, qwen/qwen3.6-35b-a3b, z-ai/glm-5.1, ~deepseek/deepseek-pro-latest.
 
 ### Fixed
 - Extension OAuth with device code: the token exchange no longer fails rarely with "context canceled" when the browser callback wins the race.
