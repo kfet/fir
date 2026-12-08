@@ -51,7 +51,7 @@ func devicePost(ctx context.Context, dc *DeviceCodeSpec, url string, body any) (
 	for k, v := range dc.Headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := deviceHTTPClient.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -100,6 +100,12 @@ func parseInterval(v any) time.Duration {
 	}
 	return d
 }
+
+// deviceHTTPClient has its own transport. The device poll is cancelled
+// when another code source wins, and a dial started for a cancelled
+// request on a shared transport can fail the token exchange that waits
+// on it with "context canceled".
+var deviceHTTPClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
 
 // pollDevice polls until the user approves, ctx ends, or the wait cap
 // passes. 403/404 mean "pending"; 429 and 5xx (incl. a CDN 530) are
