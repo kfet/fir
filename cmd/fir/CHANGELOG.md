@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.83.0] - 2026-12-07
+
 ### Added
 - ACP `auth/status` (capability `agentCapabilities.auth.status`): reports `authenticated`/`unauthenticated` and the provider accounts with credentials (source only, never the key); fir sends `auth/status_update` after `authenticate`.
 - ACP `session/delete` (capability `sessionCapabilities.delete`): soft delete, the transcript is renamed to `<name>.jsonl.deleted` and leaves `session/list`; sessions in read-only stores are refused.
@@ -11,10 +13,12 @@
 - acp-shepherd client opts in to plans, notices and compaction, sends `clientInfo`, calls `session/close` when the agent supports it, and renders the new update kinds.
 
 ### Fixed
+- ACP interactive login: when the loopback listener finished the login as the URL went out, call 2 could fail with "no pending interactive login"; it now reports ok.
 - ACP `session/close` returned method-not-found: it is now routed and advertised (`sessionCapabilities.close`).
 - ACP `$/cancel_request` on a `session/prompt` now aborts the running turn.
 
 ### Changed
+- **Model catalog regenerated**: added `amazon-bedrock/global.zai.glm-5.4`, `amazon-bedrock/us.openai.gpt-5.4`, `amazon-bedrock/us.openai.gpt-5.5`, `amazon-bedrock/us.zai.glm-5.4`, `huggingface/deepseek-ai/DeepSeek-V3-0324`, `opencode/amazon-ergo-1.0`, `opencode/deepseek-v4.1-flash-ultra-fast` (+6 on aggregators); removed `opencode-go/hy3`, `opencode/claude-sonnet-4-5` (+1 on aggregators); 26 model(s) with changed pricing/limits.
 - `github.com/coder/acp-go-sdk` 0.13.5 → 0.20.0 (ACP schema 1.32.0). Elicitation requests carry the stable session scope (`sessionId`); `_meta.sessionId` is kept for older clients.
 
 ## [1.82.0] - 2026-12-06
