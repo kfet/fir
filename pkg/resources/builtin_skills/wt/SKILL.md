@@ -39,6 +39,13 @@ Delegate all to a new agent!
    the worktree, branch and the commands below. It fails if an agent with
    this name is still running.
 
+   Low priority: the agent starts behind a prefix so parallel agents'
+   builds cannot starve the box. `WT_WRAP` sets the prefix; `WT_WRAP=none`
+   turns it off. When it is unset, the script uses the systemd user
+   `agents.slice` on Linux if a probe of it works, `taskpolicy -b` on macOS,
+   and `nice -n 15` otherwise. A failed probe falls back; it never blocks
+   a spawn. This skill does not install the slice.
+
 4. Report back what the spawn script printed.
 
 Checking in — the agent is a named fir session:

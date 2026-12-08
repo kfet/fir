@@ -196,3 +196,53 @@ func TestWTSpawnFinishedAgentFreesName(t *testing.T) {
 		t.Fatalf("respawn after exit: %v\n%s", err, out)
 	}
 }
+
+// wtWrapRun spawns an agent that prints its niceness and a WRAPPED marker,
+// with extra env, and returns the agent's screen once it printed.
+func wtWrapRun(t *testing.T, extra ...string) string {
+	t.Helper()
+	m := newWTEnv(t, `sh -c 'echo "NICE[$(nice)][$WRAPPED]"; sleep 600' x`)
+	m.env = append(m.env, extra...)
+	repo := wtRepo(t, m)
+	if out, err := m.run(repo, "bash", spawnScript(t), "wrap", "task"); err != nil {
+		t.Fatalf("spawn: %v\n%s", err, out)
+	}
+	var screen string
+	waitFor(t, "agent output", func() bool {
+		screen = m.capture("wrap:agent")
+		return strings.Contains(screen, "NICE[")
+	})
+	return screen
+}
+
+func TestWTSpawnWrapOverride(t *testing.T) {
+	if s := wtWrapRun(t, "WT_WRAP=env WRAPPED=yes"); !strings.Contains(s, "[yes]") {
+		t.Errorf("WT_WRAP prefix not applied:\n%s", s)
+	}
+}
+
+func TestWTSpawnWrapNone(t *testing.T) {
+	base, _ := exec.Command("nice").Output()
+	want := "NICE[" + strings.TrimSpace(string(base)) + "][]"
+	if s := wtWrapRun(t, "WT_WRAP=none"); !strings.Contains(s, want) {
+		t.Errorf("WT_WRAP=none must not wrap, want %q:\n%s", want, s)
+	}
+}
+
+// With no systemd-run or taskpolicy on PATH, the agent falls back to nice.
+func TestWTSpawnWrapFallsBackToNice(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range []string{"git", "nice", "sh", "bash", "cat", "rm", "mktemp", "sed", "tr", "uname", "sleep", "env", "printf"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			continue
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := wtWrapRun(t, "PATH="+bin)
+	if !strings.Contains(s, "NICE[15]") && !strings.Contains(s, "NICE[19]") {
+		t.Errorf("want nice fallback:\n%s", s)
+	}
+}

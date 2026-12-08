@@ -20,6 +20,10 @@
 #
 # WT_FIR_CMD overrides the agent command (default: fir); used by tests.
 # FIR_BIN overrides the fir binary used for `fir pty` (default: fir).
+# WT_WRAP is a command prefix that runs the agent at low priority, so
+# parallel agents' builds cannot starve the box. Unset: auto-detect
+# (systemd user agents.slice, else macOS `taskpolicy -b`, else
+# `nice -n 15`). WT_WRAP=none: no prefix.
 
 set -euo pipefail
 
@@ -38,6 +42,26 @@ IDLE_EXIT="${WT_IDLE_EXIT:-6h}"
 # ':' separates session and window in a PTY target.
 NAME="$(printf %s "$FEATURE" | tr ':' '_')"
 TARGET="$NAME:agent"
+
+# wrap — print the low-priority prefix for the agent command. Fails open:
+# a failed probe falls through to the next option, never blocks a spawn.
+wrap() {
+  if [[ -n "${WT_WRAP+x}" ]]; then
+    [[ "$WT_WRAP" == none ]] || printf '%s' "$WT_WRAP"
+    return 0
+  fi
+  local slice=(systemd-run --user --scope -q --slice=agents.slice)
+  if [[ "$(uname -s)" == Linux ]] && command -v systemd-run >/dev/null 2>&1 &&
+     "${slice[@]}" true >/dev/null 2>&1; then
+    printf '%s --' "${slice[*]}"
+  elif [[ "$(uname -s)" == Darwin ]] && command -v taskpolicy >/dev/null 2>&1; then
+    printf 'taskpolicy -b'
+  elif command -v nice >/dev/null 2>&1; then
+    printf 'nice -n 15'
+  fi
+  return 0
+}
+WRAP="$(wrap || true)"
 
 # q <s> — quote s for a POSIX shell (the PTY window runs `$SHELL -c`).
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
@@ -58,7 +82,7 @@ printf '%s\n' "$TASK_TEXT" > "$TASK_FILE"
 
 # Read the task, delete its file, then become the agent. The window's
 # environment is the PTY server's, so the agent's settings go here.
-CMD="cd $(q "$WORKTREE") && t=\$(cat $(q "$TASK_FILE")) && rm -f $(q "$TASK_FILE") && FIR_IDLE_EXIT=$(q "$IDLE_EXIT") exec $FIR_CMD --session-name $(q "$FEATURE") \"\$t\""
+CMD="cd $(q "$WORKTREE") && t=\$(cat $(q "$TASK_FILE")) && rm -f $(q "$TASK_FILE") && FIR_IDLE_EXIT=$(q "$IDLE_EXIT") exec $WRAP $FIR_CMD --session-name $(q "$FEATURE") \"\$t\""
 # The window runs `$SHELL -c`; hand the command to /bin/sh so fish or
 # another non-POSIX login shell cannot break it.
 "$FIR_BIN" pty win "$NAME" agent "exec /bin/sh -c $(q "$CMD")" >/dev/null

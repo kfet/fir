@@ -732,6 +732,7 @@ Plugin- and ACP-client-provided deferred servers still connect, but `mcp_lazy` d
   3. Use only the child's summary; the parent file is untouched.
 
   Rules: same model and tool set or the cache misses (an `aside` delegate on a cheaper model always misses); fork promptly (5-min cache TTL); the child inherits the full context, so don't fork near the context limit; children that write files need their own worktree; prefer it when the parent holds >~30k tokens of useful context, use a fresh session for unrelated work. Measured 2026-10-03 on fir 1.25.0: forking a 97.7k-token session gave first-turn cacheRead 96,131 / cacheWrite 711 (~98% cached); on 1.24.4 (before the prompt split) cacheRead was 0.
+- **Worktree agents** — the `wt` / `ship-wt` skills start each agent at low priority (systemd `agents.slice`, `taskpolicy -b` or `nice -n 15`); `WT_WRAP` overrides the prefix, `WT_WRAP=none` disables it. See the `wt` skill.
 - **Re-exec for local build testing** — use `/reexec` to restart into the current binary while preserving the active session, or `/reexec <path>` to switch to a specific built binary.
 - **In-place update** — use `/update` to check for, download, and install the latest release, then automatically restart the session.
 - **Compaction** — when context grows large, fir automatically summarizes older messages to stay within the model's context window. Configurable via `settings.json`.
