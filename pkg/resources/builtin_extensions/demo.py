@@ -17,7 +17,7 @@ Outbound calls demonstrated (extension → fir):
   set_model · send_message · send_user_message ·
   set_session_data · get_session_data · get_session_file · get_session_name · get_session_id · pending_steers · continue_session · side_query · call_tool ·
   list_tools · list_extensions · available_models ·
-  report_progress · restart_session · reload_extension · reload_mcp · reload_resources ·
+  report_progress · restart_session · branch_to · reload_extension · reload_mcp · reload_resources ·
   prepend · set_section · clear_section
 
 Inbound surface demonstrated (fir → extension):
@@ -175,6 +175,39 @@ def restart_demo(params: dict, ctx: fir_ext.Context) -> dict:
     # restart_session: optional prepend_context demonstrates the
     # [SYS_EXT]-wrapped briefing carried into the new session.
     ctx.restart_session(params["prompt"], prepend_context=params.get("prepend_context", ""))
+    return {"ok": True}
+
+
+@fir_ext.tool(
+    name="branch_demo",
+    description=(
+        "Demonstrate ctx.branch_to(entry_id, summary): fork the conversation "
+        "at an ancestor entry (or 'root') with a summary. Needs "
+        "confirm='yes-really' because it hides history from the model."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "entry_id": {"type": "string"},
+            "summary": {"type": "string"},
+            "confirm": {"type": "string"},
+        },
+        "required": ["entry_id", "summary"],
+    },
+)
+def branch_demo(params: dict, ctx: fir_ext.Context) -> dict:
+    if params.get("confirm") != "yes-really":
+        return {"ok": False, "skipped": True}
+    ctx.branch_to(params["entry_id"], params["summary"])  # branch_to
+    return {"ok": True}
+
+
+@fir_ext.tool(
+    name="configured_only",
+    description="Only advertised when demo.json sets configured_only: true (tool enabled= gate).",
+    enabled=lambda: bool((fir_ext.load_config() or {}).get("configured_only")),
+)
+def configured_only(params: dict, ctx: fir_ext.Context) -> dict:
     return {"ok": True}
 
 

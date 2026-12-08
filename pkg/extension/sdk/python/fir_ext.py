@@ -405,6 +405,12 @@ otherwise noted.
 +------------------+---------------------------------------+---------------------------+
 | ``clear_label``  | ``{entry_id}``                        | ``{ok: true}``            |
 +------------------+---------------------------------------+---------------------------+
+| ``branch_to``    | ``{entry_id, summary}``               | ``{ok: true}``            |
+|                  | Fork at an ancestor of the leaf (or   | Error if not an ancestor  |
+|                  | ``"root"``) with a branch_summary.    | or summary is empty.      |
+|                  | Mid-turn: applies after the tool      |                           |
+|                  | batch; the turn continues on it.      |                           |
++------------------+---------------------------------------+---------------------------+
 | ``get_active_    | *(none / empty object)*               | ``["tool1", "tool2", …]`` |
 | tools``          |                                       |                           |
 +------------------+---------------------------------------+---------------------------+
@@ -1579,6 +1585,20 @@ __all__ = [
 
 _tools: list[dict[str, Any]] = []
 _tool_handlers: dict[str, Callable] = {}
+_tool_enabled: dict[str, Callable[[], bool]] = {}
+
+
+def _tool_is_enabled(name: str) -> bool:
+    """Evaluate a tool's ``enabled`` gate (see :func:`tool`)."""
+    gate = _tool_enabled.get(name)
+    if gate is None:
+        return True
+    try:
+        return bool(gate())
+    except Exception:
+        return False
+
+
 _hook_handlers: dict[str, Callable] = {}
 _event_handlers: dict[str, Callable] = {}
 _commands: list[dict[str, Any]] = []
@@ -1714,6 +1734,7 @@ def tool(
     parameters: dict[str, Any] | None = None,
     display_hint: dict[str, Any] | None = None,
     timeout: float | None = None,
+    enabled: Callable[[], bool] | None = None,
 ) -> Callable:
     """Register a tool that fir can invoke via ``tool_call``.
 
@@ -1745,9 +1766,16 @@ def tool(
     INVARIANT: if the tool body waits on ``ctx.call_tool(..., timeout=T)``,
     keep ``T <= timeout`` (with ``timeout`` disabled, ``T`` is the single
     authoritative bound).  Otherwise fir gives up before the extension does.
+
+    *enabled*, when given, is called once during the init handshake, after
+    ``config_dirs`` is set (so it may use ``load_config``). The tool is
+    advertised only when it returns true; an exception counts as false.
+    Use it for tools that are off unless configured.
     """
 
     def decorator(fn: Callable) -> Callable:
+        if enabled is not None:
+            _tool_enabled[name] = enabled
         spec: dict[str, Any] = {
             "name": name,
             "description": description,
@@ -2964,6 +2992,22 @@ class Context:
         """Clear a label from a session entry."""
         self._call("clear_label", {"entry_id": entry_id})
 
+    def branch_to(self, entry_id: str, summary: str) -> None:
+        """Move the conversation to a new branch with ``summary``.
+
+        The branch forks at ``entry_id`` (an ancestor of the current leaf,
+        or ``"root"``) and carries ``summary`` as a branch_summary entry,
+        which the model sees in place of everything after ``entry_id``.
+        Nothing is deleted: the old branch stays in the session tree.
+
+        From a tool handler the branch applies after the current tool
+        batch returns and before the next LLM call; the turn then
+        continues on the new branch. When idle it applies at once.
+        Raises ``FirError`` for a non-ancestor entry, an empty summary, or
+        a second request in the same turn.
+        """
+        self._call("branch_to", {"entry_id": entry_id, "summary": summary})
+
     def set_model(self, provider: str, model_id: str) -> bool:
         """Change the current model. Returns True on success."""
         result = self._call("set_model", {"provider": provider, "id": model_id})
@@ -4050,7 +4094,7 @@ def run(
             config_dirs = list(params.get("config_dirs") or [])
             init_result: dict[str, Any] = {
                 "name": ext_name,
-                "tools": list(_tools),
+                "tools": [t for t in _tools if _tool_is_enabled(t["name"])],
                 "commands": list(_commands),
                 "events": subscribed_events,
             }

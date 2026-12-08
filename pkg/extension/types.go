@@ -167,6 +167,12 @@ type restartSessionParams struct {
 	PrependContext string `json:"prepend_context,omitempty"`
 }
 
+// branchToParams maps to "branch_to".
+type branchToParams struct {
+	EntryID string `json:"entry_id"`
+	Summary string `json:"summary"`
+}
+
 // reloadExtensionParams maps to "reload_extension". Name is the extension to
 // reload (re-spawn the edited/new version, or unload if its file was deleted).
 // Path, when set, loads that script into the calling session only (it shadows

@@ -18,6 +18,8 @@ import (
 // mockBridgeAPI implements BridgeAPI for testing.
 type mockBridgeAPI struct {
 	mu               sync.Mutex
+	branchCalls      [][2]string
+	branchErr        error
 	execCalled       bool
 	execCmd          string
 	sessionName      string
@@ -234,6 +236,13 @@ func (m *mockBridgeAPI) GetObservableStore() *store.ObservableStore {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.observableStore
+}
+
+func (m *mockBridgeAPI) BranchTo(entryID, summary string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.branchCalls = append(m.branchCalls, [2]string{entryID, summary})
+	return m.branchErr
 }
 
 // restartCalls / restartErr are used by TestBridge_RestartSession.
@@ -1593,5 +1602,57 @@ func TestBridge_PendingSteers_RPC(t *testing.T) {
 	}
 	if result.Count != 2 {
 		t.Fatalf("count = %d, want 2", result.Count)
+	}
+}
+
+func TestBridge_BranchTo_RPC(t *testing.T) {
+	b, extCodec := pipePair(&InitResult{})
+	api := newMockAPI()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = b.Run(ctx, api) }()
+
+	params := json.RawMessage(`{"entry_id":"abc","summary":"digest"}`)
+	_ = extCodec.WriteRequest(9, "branch_to", &params)
+	msg, err := extCodec.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := msg.(*Response); resp.Error != nil {
+		t.Fatalf("unexpected error: %v", resp.Error)
+	}
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if len(api.branchCalls) != 1 || api.branchCalls[0] != [2]string{"abc", "digest"} {
+		t.Fatalf("branch calls = %v", api.branchCalls)
+	}
+}
+
+func TestBridge_BranchTo_Errors(t *testing.T) {
+	b, extCodec := pipePair(&InitResult{})
+	api := newMockAPI()
+	api.branchErr = errors.New("not an ancestor")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = b.Run(ctx, api) }()
+
+	params := json.RawMessage(`{"entry_id":"x","summary":"s"}`)
+	_ = extCodec.WriteRequest(10, "branch_to", &params)
+	msg, err := extCodec.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := msg.(*Response); resp.Error == nil || !strings.Contains(resp.Error.Message, "ancestor") {
+		t.Fatalf("want ancestor error, got %+v", resp.Error)
+	}
+
+	bad := json.RawMessage(`{"entry_id":1}`)
+	_ = extCodec.WriteRequest(11, "branch_to", &bad)
+	msg, err = extCodec.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := msg.(*Response); resp.Error == nil || resp.Error.Code != -32602 {
+		t.Fatalf("want invalid params, got %+v", resp.Error)
 	}
 }

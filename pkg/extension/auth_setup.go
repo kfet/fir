@@ -210,6 +210,9 @@ func (n *nopBridgeAPI) Introspect() session.Introspection {
 	return session.Introspection{Version: n.version, Mode: n.mode}
 }
 func (n *nopBridgeAPI) GetObservableStore() *store.ObservableStore { return nil }
+func (n *nopBridgeAPI) BranchTo(_, _ string) error {
+	return fmt.Errorf("branch_to not available outside a session")
+}
 func (n *nopBridgeAPI) RestartSession(_, _ string) error {
 	return fmt.Errorf("session restart not available outside a session")
 }

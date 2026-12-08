@@ -689,6 +689,35 @@ Response: `{"ok": true}`
 
 ---
 
+#### `branch_to`
+
+Move the conversation to a new branch that forks at `entry_id` and carries
+`summary` as a `branch_summary` entry. The model sees the summary in place of
+everything after `entry_id`; the old branch stays in the session tree.
+
+| Param      | Type   | Notes                                                              |
+|------------|--------|--------------------------------------------------------------------|
+| `entry_id` | string | Required. An ancestor of the current leaf, or `"root"`.            |
+| `summary`  | string | Required, non-empty (an empty summary would vanish on rebuild).    |
+
+```json
+{"jsonrpc":"2.0","id":1014,"method":"branch_to","params":{"entry_id":"a1b2c3d4e5f6","summary":"Read config; the bug is in parse()."}}
+```
+
+Behaviour: when the agent is idle the branch applies at once (store branch,
+context rebuild, plan restore). While a turn streams (the usual case, a tool
+handler) the request is queued and applied by the agent loop after the
+current tool batch returns and before the next LLM call: the loop swaps its
+context and emits `context_replaced`, then fir moves the store leaf in event
+order, so every message persisted before it stays on the old branch. The turn
+continues on the new branch. If the run ends before another LLM call, the
+branch applies at `agent_end`. Only one request per turn.
+
+Response: `{"ok": true}`. Errors (`-32000`): entry not an ancestor of the
+leaf, empty summary, or a request already pending this turn.
+
+---
+
 #### `restart_session`
 
 Abort the in-flight stream and start a fresh session, with `prompt` as

@@ -650,6 +650,20 @@ func (b *Bridge) handleInbound(req *Request, codec *Codec, api BridgeAPI) {
 			result = okTrue
 		}
 
+	case "branch_to":
+		var p branchToParams
+		if req.Params != nil {
+			if err := json.Unmarshal(*req.Params, &p); err != nil {
+				rpcErr = &Error{Code: -32602, Message: "invalid params: " + err.Error()}
+				break
+			}
+		}
+		if err := api.BranchTo(p.EntryID, p.Summary); err != nil {
+			rpcErr = &Error{Code: -32000, Message: err.Error()}
+		} else {
+			result = okTrue
+		}
+
 	case "reload_extension":
 		var p reloadExtensionParams
 		if req.Params != nil {

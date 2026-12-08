@@ -402,6 +402,11 @@ func (b *SessionBridge) deferredTool(name string) (agent.AgentTool, bool) {
 	return agent.AgentTool{}, false
 }
 
+// BranchTo implements BridgeAPI.
+func (b *SessionBridge) BranchTo(entryID, summary string) error {
+	return b.session.BranchTo(entryID, summary)
+}
+
 func (b *SessionBridge) PrependContext(content string) {
 	b.session.PrependContext(content)
 }

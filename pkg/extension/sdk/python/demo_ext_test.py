@@ -15,6 +15,7 @@ import os
 import queue
 import re
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -378,6 +379,7 @@ class TestDemoInit(DemoTestCase):
                 "change_model",
                 "inject_message",
                 "restart_demo",
+                "branch_demo",
                 "reload_ext_demo",
                 "reload_mcp_demo",
                 "reload_resources_demo",
@@ -385,6 +387,16 @@ class TestDemoInit(DemoTestCase):
                 "show_config_dirs",
             },
         )
+
+    def test_enabled_gate_reads_config_at_init(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "demo.json"), "w") as f:
+                json.dump({"configured_only": True}, f)
+            fake = FakeFir()
+            self.start_demo_ext(fake)
+            result = fake.send_init(config_dirs=[d])
+            fake.stop()
+        self.assertIn("configured_only", {t["name"] for t in result.get("tools", [])})
 
     def test_batch_example_declares_generous_timeout(self) -> None:
         fake = FakeFir()
@@ -579,6 +591,29 @@ class TestDemoTools(DemoTestCase):
         self.assertIsNotNone(msg, "expected send_user_message call")
         assert msg is not None
         self.assertEqual(msg["params"].get("deliver_as"), "abort")
+        fake.stop()
+
+    # -- branch_demo ---------------------------------------------------------
+
+    def test_branch_demo_calls_branch_to(self) -> None:
+        fake = FakeFir()
+        self.start_demo_ext(fake)
+        fake.send_init()
+        fake.send_tool_call(
+            2, "branch_demo", {"entry_id": "root", "summary": "s", "confirm": "yes-really"}
+        )
+        msg = fake.wait_for_method("branch_to")
+        self.assertIsNotNone(msg, "expected branch_to call")
+        assert msg is not None
+        self.assertEqual(msg["params"], {"entry_id": "root", "summary": "s"})
+        fake.stop()
+
+    def test_branch_demo_without_confirm_does_nothing(self) -> None:
+        fake = FakeFir()
+        self.start_demo_ext(fake)
+        fake.send_init()
+        fake.send_tool_call(2, "branch_demo", {"entry_id": "root", "summary": "s"})
+        self.assertIsNone(fake.wait_for_method("branch_to", timeout=0.5))
         fake.stop()
 
     # -- restart_demo --------------------------------------------------------

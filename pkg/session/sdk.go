@@ -236,8 +236,11 @@ func CreateAgentSession(ctx context.Context, opts CreateAgentSessionOptions) (*C
 	// fir itself and prepended to every LLM context after the system prompt.
 	secTracker := newSectionTracker(sections.NewStore(filepath.Join(agentDir, "sections")))
 
+	branches := newBranchGate(sessionStore, secTracker)
+
 	// Create agent
 	agentOpts := agent.AgentOptions{
+		ReplaceContext: branches.replaceContext,
 		InitialState: &agent.AgentState{
 			SystemPrompt:  "",
 			Model:         model,
@@ -343,6 +346,7 @@ func CreateAgentSession(ctx context.Context, opts CreateAgentSessionOptions) (*C
 		Cwd:              cwd,
 		ExtReady:         opts.ExtReady,
 		sections:         secTracker,
+		branches:         branches,
 		MCPConfigured:    opts.MCPConfigured,
 		DoctorLogPath:    models.DoctorLogPath(agentDir),
 		AgentDir:         agentDir,

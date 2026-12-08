@@ -1097,6 +1097,28 @@ func (ss *SessionStore) BranchWithSummary(branchFromID string, summary string, d
 	return ss.appendEntry(entry)
 }
 
+// PreviewBranchWithSummary returns the context BranchWithSummary(branchFromID,
+// summary, ...) followed by BuildSessionContext would produce, without
+// changing the store.
+func (ss *SessionStore) PreviewBranchWithSummary(branchFromID, summary string) SessionContext {
+	ss.mu.RLock()
+	defer ss.mu.RUnlock()
+	const previewID = "\x00preview"
+	byID := make(map[string]*SessionEntry, len(ss.byID)+1)
+	for k, v := range ss.byID {
+		byID[k] = v
+	}
+	byID[previewID] = &SessionEntry{
+		Type:      "branch_summary",
+		ID:        previewID,
+		ParentID:  branchFromID,
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		FromID:    branchFromID,
+		Summary:   summary,
+	}
+	return BuildSessionContextFromEntries(ss.entries, previewID, byID)
+}
+
 // CreateBranchedSession creates a new session file by copying the branch from root to leafId.
 // Returns the new session file path (empty if in-memory) and any error.
 func (ss *SessionStore) CreateBranchedSession(leafId string) (string, error) {

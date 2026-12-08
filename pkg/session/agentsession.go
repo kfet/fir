@@ -225,6 +225,7 @@ type AgentSessionOptions struct {
 	// over the default sections dir is created (with no owners allowed
 	// until SetSectionFilter is called).
 	sections *sectionTracker
+	branches *branchGate
 
 	// MCPConfigured records whether any MCP servers are configured for this
 	// session. Used to advertise the default MCP tool-call timeout in the
@@ -328,6 +329,7 @@ type AgentSession struct {
 
 	// sections tracks persistent extension sections (never nil).
 	sections *sectionTracker
+	branches *branchGate
 	mcp      mcpHealthState
 
 	// mcpConfigured records whether MCP servers are configured for this
@@ -374,6 +376,7 @@ func NewAgentSession(opts AgentSessionOptions) *AgentSession {
 		sessionDate:      time.Now().Format("2006-01-02"),
 		extReady:         opts.ExtReady,
 		sections:         opts.sections,
+		branches:         opts.branches,
 		mcpConfigured:    opts.MCPConfigured,
 		agentDir:         opts.AgentDir,
 	}
@@ -383,6 +386,11 @@ func NewAgentSession(opts AgentSessionOptions) *AgentSession {
 		s.sections = newSectionTracker(sections.Default())
 	}
 	s.sections.setDynamic(s.mcpSections)
+	if s.branches == nil {
+		// Without the agent's ReplaceContext hook a mid-turn request is
+		// applied when the run ends.
+		s.branches = newBranchGate(s.SessionStore, s.sections)
+	}
 
 	// Subscribe to agent events for internal handling
 	s.unsubAgent = s.Agent.Subscribe(s.handleAgentEvent)
@@ -616,6 +624,8 @@ func (s *AgentSession) handleAgentEvent(event agent.AgentEvent) {
 			s.lastAssistantMessage = event.Message.AsAssistant()
 		}
 	}
+
+	s.onBranchEvent(event)
 
 	// Auto-compaction check on agent_end
 	if event.Type == agent.EventAgentEnd {
