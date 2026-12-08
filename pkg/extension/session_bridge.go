@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -293,14 +294,10 @@ func (b *SessionBridge) GetSessionData(_ string) (string, bool) { return "", fal
 // Execute function directly.
 func (b *SessionBridge) CallTool(ctx context.Context, name string, params map[string]any) (ToolResult, error) {
 	tools := b.session.GetTools()
-	if tools == nil {
-		return ToolResult{
-			Content: []ai.ToolResultContent{{Type: ai.ContentTypeText, Text: "no tools available"}},
-			IsError: true,
-		}, nil
-	}
-
 	tool, found := tools.Get(name)
+	if !found {
+		tool, found = b.deferredTool(name)
+	}
 	if !found {
 		return ToolResult{
 			Content: []ai.ToolResultContent{{Type: ai.ContentTypeText, Text: fmt.Sprintf("tool %q not found. Available tools: %s", name, strings.Join(tools.Names(), ", "))}},
@@ -362,12 +359,8 @@ func detailsAsMap(details any) map[string]any {
 
 // ListTools returns info about all registered tools.
 func (b *SessionBridge) ListTools() []ToolInfo {
-	tools := b.session.GetTools()
-	if tools == nil {
-		return nil
-	}
 	var infos []ToolInfo
-	for _, t := range tools.Slice() {
+	add := func(t agent.AgentTool, server string) {
 		var params map[string]any
 		if m, ok := t.Tool.Parameters.(map[string]any); ok {
 			params = m
@@ -376,9 +369,37 @@ func (b *SessionBridge) ListTools() []ToolInfo {
 			Name:        t.Tool.Name,
 			Description: t.Tool.Description,
 			Parameters:  params,
+			Deferred:    server != "",
+			Server:      server,
 		})
 	}
+	for _, t := range b.session.GetTools().Slice() {
+		add(t, "")
+	}
+	deferred := b.session.DeferredMCPTools()
+	servers := make([]string, 0, len(deferred))
+	for name := range deferred {
+		servers = append(servers, name)
+	}
+	sort.Strings(servers)
+	for _, server := range servers {
+		for _, t := range deferred[server] {
+			add(t, server)
+		}
+	}
 	return infos
+}
+
+// deferredTool finds a tool of a deferred MCP server by its full name.
+func (b *SessionBridge) deferredTool(name string) (agent.AgentTool, bool) {
+	for _, tools := range b.session.DeferredMCPTools() {
+		for _, t := range tools {
+			if t.Name == name {
+				return t, true
+			}
+		}
+	}
+	return agent.AgentTool{}, false
 }
 
 func (b *SessionBridge) PrependContext(content string) {

@@ -1051,7 +1051,9 @@ than setting `is_error`.
 #### `list_tools`
 
 Return name and parameter schema for all currently registered tools (built-in,
-extension, and MCP).
+extension, and MCP). Tools of MCP servers configured `"deferred": true` are
+listed too, with `"deferred": true` and `"server": "<name>"`: they are not on
+the model's tool list, but `call_tool` reaches them by name.
 
 ```json
 {"jsonrpc":"2.0","id":1017,"method":"list_tools","params":{}}
@@ -1063,6 +1065,7 @@ Response:
 [
   {"name": "Read", "description": "Read a file", "parameters": {...}},
   {"name": "Bash", "description": "Run a bash command", "parameters": {...}},
+  {"name": "mcp__todoist__find-tasks", "parameters": {...}, "deferred": true, "server": "todoist"},
   ...
 ]
 ```

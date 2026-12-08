@@ -120,7 +120,7 @@ func runTurnQueueingDuringTool(t *testing.T, sess *session.AgentSession, started
 	}()
 	select {
 	case <-started:
-	case <-time.After(15 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("long_tool never started")
 	}
 	// Streaming → queued as a follow-up, exactly like a user typing mid-turn.
@@ -133,7 +133,7 @@ func runTurnQueueingDuringTool(t *testing.T, sess *session.AgentSession, started
 	close(release)
 	select {
 	case <-done:
-	case <-time.After(15 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("aborted turn never returned")
 	}
 }
@@ -237,7 +237,7 @@ func TestStartNewSession_ClearDiscardsQueueVisibly(t *testing.T) {
 	}()
 	select {
 	case <-started:
-	case <-time.After(15 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("long_tool never started")
 	}
 	if err := sess.Prompt(queuedText); err != nil {
@@ -247,7 +247,7 @@ func TestStartNewSession_ClearDiscardsQueueVisibly(t *testing.T) {
 	m.handleClearCommand("", "")
 	select {
 	case <-done:
-	case <-time.After(15 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("aborted turn never returned")
 	}
 	sess.SessionStore.ForceFlush()

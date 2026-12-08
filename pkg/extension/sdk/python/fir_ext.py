@@ -479,8 +479,9 @@ otherwise noted.
 |                  |                                       | SDK timeout: 60 s         |
 +------------------+---------------------------------------+---------------------------+
 | ``list_tools``   | ``{}``                                | ``[{name,                 |
-|                  |                                       | description?,             |
-|                  |                                       | parameters?}, …]``        |
+|                  | Includes tools of ``"deferred"`` MCP  | description?,             |
+|                  | servers (callable, not advertised)    | parameters?, deferred?,   |
+|                  |                                       | server?}, …]``            |
 +------------------+---------------------------------------+---------------------------+
 | ``available_     | ``{}``                                | ``{models:[{provider,     |
 | models``         | Live-and-authed model set; ``[]`` on  | id, name, reasoning?,     |
@@ -1278,6 +1279,10 @@ class ListToolsItem(TypedDict, total=False):
     name: str
     description: str
     parameters: dict
+    # Set on tools of MCP servers configured "deferred": true — callable via
+    # call_tool but not on the model's tool list.
+    deferred: bool
+    server: str
 
 
 class ListExtensionsItem(TypedDict, total=False):
@@ -3272,7 +3277,10 @@ class Context:
         -------
         list of ListToolsItem
             Each item has ``name`` (str), ``description`` (str, optional),
-            and ``parameters`` (dict, optional — JSON Schema).
+            and ``parameters`` (dict, optional — JSON Schema). Tools of MCP
+            servers configured ``"deferred": true`` also carry
+            ``deferred=True`` and ``server``; they are not advertised to the
+            model but ``call_tool`` reaches them.
         """
         result = self._call("list_tools", {}, timeout=timeout)
         if isinstance(result, list):

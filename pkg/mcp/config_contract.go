@@ -66,6 +66,11 @@ type ServerConfig struct {
 	// Disabled keeps the server configured but never connects to it. fir
 	// still reports it (state "disabled") so the agent knows it exists.
 	Disabled bool `json:"disabled,omitempty"`
+	// Deferred connects to the server as usual (auth, re-login, health,
+	// instructions all apply) but does not advertise its tools to the
+	// model. Extensions still reach them through list_tools/call_tool,
+	// e.g. a lazy toolbox that searches and calls them on demand.
+	Deferred bool `json:"deferred,omitempty"`
 	// Files opts this server into the experimental, draft MCP files
 	// extension (io.modelcontextprotocol/files): file uploads and downloads
 	// that never pass through the model. Absent (the default) means off.

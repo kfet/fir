@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kfet/agent"
+
 	"github.com/kfet/fir/pkg/mcp"
 	"github.com/kfet/fir/pkg/sections"
 )
@@ -27,6 +29,9 @@ type mcpHealthState struct {
 	// attached to the session before it starts.
 	elicit   atomic.Pointer[mcpElicit]
 	waitOnce sync.Once
+	// deferred holds the tools of servers configured "deferred": true —
+	// connected but not advertised to the model.
+	deferred atomic.Pointer[map[string][]agent.AgentTool]
 
 	mu       sync.Mutex
 	subs     map[int]func([]mcp.ServerHealth)
@@ -171,4 +176,19 @@ func (s *AgentSession) SetMCPElicitation(fn mcp.ElicitFn, modes mcp.ElicitModes)
 	if mgr := s.mcp.mgr.Load(); mgr != nil {
 		mgr.SetElicitation(fn, modes)
 	}
+}
+
+func (s *AgentSession) mcpSetDeferred(byServer map[string][]agent.AgentTool) {
+	s.mcp.deferred.Store(&byServer)
+}
+
+// DeferredMCPTools returns the tools of MCP servers configured
+// "deferred": true, keyed by server (nil while a server is not connected).
+// They are not on the model's tool list; extensions reach them through
+// list_tools/call_tool. The map must not be modified.
+func (s *AgentSession) DeferredMCPTools() map[string][]agent.AgentTool {
+	if p := s.mcp.deferred.Load(); p != nil {
+		return *p
+	}
+	return nil
 }

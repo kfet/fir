@@ -208,6 +208,11 @@ type ToolInfo struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitempty"`
 	Parameters  map[string]any `json:"parameters,omitempty"`
+	// Deferred marks a tool of a "deferred" MCP server: callable through
+	// call_tool, but not on the model's tool list.
+	Deferred bool `json:"deferred,omitempty"`
+	// Server names the MCP server of a deferred tool.
+	Server string `json:"server,omitempty"`
 }
 
 // ReloadMCPResult is returned by ReloadMCP with collision and error details.

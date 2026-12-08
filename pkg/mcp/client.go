@@ -657,6 +657,19 @@ func (m *Manager) ToolsByServer() map[string][]agent.AgentTool {
 	return out
 }
 
+// DeferredServers returns the names of enabled servers configured with
+// "deferred": true.
+func (m *Manager) DeferredServers() map[string]bool {
+	out := make(map[string]bool)
+	m.forEachServer(func(name string, e *serverEntry) bool {
+		if !e.config.Disabled && e.config.Deferred {
+			out[name] = true
+		}
+		return true
+	})
+	return out
+}
+
 // InstructionsByServer returns the instructions of every enabled server
 // that is connected, keyed by name; "" when the server sent none. A server
 // that is not connected is omitted.

@@ -238,6 +238,7 @@ func Setup(ctx context.Context, opts SetupOptions) (*SetupResult, error) {
 func StartMCPManager(ctx context.Context, sess *AgentSession, configs map[string]mcp.ServerConfig) *mcp.Manager {
 	if len(configs) == 0 {
 		sess.mcpAdvertised(nil) // forget the saved tools of every server
+		sess.mcpSetDeferred(nil)
 		sess.attachMCP(nil)
 		return nil
 	}
@@ -310,6 +311,19 @@ func StartMCPManager(ctx context.Context, sess *AgentSession, configs map[string
 		// also sees the new prompt.
 		sess.mcpSetInstructions(byServer, mgr.InstructionsByServer())
 		sess.mcpSetSkills(byServer, mgr.SkillsByServer())
+		// Deferred servers stay connected but their tools are kept off the
+		// model's tool list; extensions reach them via list_tools/call_tool.
+		deferred := make(map[string][]agent.AgentTool)
+		wrap := sess.Hooks() != nil && (sess.Hooks().OnToolCall != nil || sess.Hooks().OnToolResult != nil)
+		for name := range mgr.DeferredServers() {
+			tools := byServer[name]
+			if wrap && tools != nil {
+				tools = sess.WrapToolsWithHooks(tools)
+			}
+			deferred[name] = tools
+			delete(byServer, name)
+		}
+		sess.mcpSetDeferred(deferred)
 		mcpTools := sess.mcpAdvertised(byServer)
 
 		// Bound each model-dispatched MCP tool call with the default timeout,

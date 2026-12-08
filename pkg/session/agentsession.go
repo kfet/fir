@@ -2408,8 +2408,13 @@ func (s *AgentSession) RegisterSessionTools() {
 }
 
 // GetTools returns the current tool set.
+//
+// It returns a snapshot taken under the agent's lock, so callers on other
+// goroutines (extension bridge calls) never race a concurrent UpdateTools.
 func (s *AgentSession) GetTools() *agent.ToolSet {
-	return s.Agent.State().Tools
+	var out *agent.ToolSet
+	s.Agent.UpdateTools(func(ts *agent.ToolSet) { out = ts.Clone() })
+	return out
 }
 
 // mcpToolTimeout resolves the wall-clock bound for a single model-dispatched
@@ -2440,11 +2445,7 @@ func (s *AgentSession) mcpPromptTimeout() time.Duration {
 // hasMCPTools reports whether any MCP-adapted tool (mcp__ prefix) is currently
 // registered in the agent's tool set.
 func (s *AgentSession) hasMCPTools() bool {
-	tools := s.GetTools()
-	if tools == nil {
-		return false
-	}
-	for _, name := range tools.Names() {
+	for _, name := range s.GetTools().Names() {
 		if strings.HasPrefix(name, "mcp__") {
 			return true
 		}
