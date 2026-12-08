@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+## [1.84.0] - 2026-12-08
+
 ### Added
 - MCP server config `"deferred": true`: fir connects and handles auth, re-login, health and instructions as usual but keeps the server's tools off the model's tool list; extensions reach them via `list_tools` (`deferred`, `server` fields) and `call_tool`.
 - `mcp_lazy` builtin extension: serves deferred MCP servers through `toolbox_search`/`toolbox_call` plus an optional hot set of real tools, with a side-model catalogue cached on disk; no transport or credentials of its own.
+
+### Changed
+- Model catalog regenerated: added `amazon-bedrock/jp.anthropic.claude-sonnet-5-5` (+3 on aggregators); removed 1 aggregator model; 14 models with changed pricing/limits.
 
 ### Fixed
 - Extension `list_tools`/`call_tool` raced concurrent tool-list updates (e.g. an MCP server connecting); the session now hands out a locked snapshot.
