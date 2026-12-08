@@ -5,7 +5,11 @@ name: dependabot-automerge
 # branch has no required status check, nothing gates the merge, so this
 # workflow refuses to enable auto-merge rather than merge blindly.
 
-on: pull_request_target
+# Trigger on pull_request, not pull_request_target: every pull_request_target
+# run for a Dependabot PR ended in startup_failure with no jobs. GitHub's own
+# Dependabot auto-merge recipe uses pull_request; Dependabot PRs then get the
+# write token requested below.
+on: pull_request
 
 permissions:
   contents: write
