@@ -19,14 +19,14 @@ var ErrTooManyFailures = errors.New("extension: too many consecutive failures")
 
 const maxRestarts = 5
 
-// killPid signals a process by pid; a variable so tests can simulate failure.
-var killPid = syscall.Kill
-
 // Process wraps an exec.Cmd and provides a JSON-RPC Codec over its stdio.
 type Process struct {
 	cfg    ExtProcConfig
 	env    []string
 	logger *slog.Logger
+	// killPid signals a process by pid; per process so a test can simulate
+	// failure without racing other processes' teardown.
+	killPid func(int, syscall.Signal) error
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
@@ -57,6 +57,7 @@ func NewProcess(cfg ExtProcConfig, env []string, logger *slog.Logger) *Process {
 		env:     env,
 		logger:  logger,
 		backoff: 0,
+		killPid: syscall.Kill,
 	}
 }
 
@@ -209,7 +210,7 @@ func (p *Process) Stop(ctx context.Context) error {
 			// The template (the child's parent) is dead or unreachable, so it
 			// cannot terminate the child: kill it directly. Once orphaned it is
 			// reparented and reaped by init.
-			if kerr := killPid(pid, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
+			if kerr := p.killPid(pid, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
 				err = fmt.Errorf("extension: stop forked %s (pid %d): %w; kill: %v", p.cfg.Name, pid, err, kerr)
 			} else {
 				p.logger.Warn("fork template could not stop child; killed it directly", "ext", p.cfg.Name, "pid", pid, "err", err)

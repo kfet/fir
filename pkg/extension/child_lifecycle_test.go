@@ -168,10 +168,8 @@ func TestChildLifecycle_StopForkedWithDeadTemplate(t *testing.T) {
 func TestChildLifecycle_StopForkedKillFails(t *testing.T) {
 	fs, _ := forkTestSetup(t)
 	_ = fs.Close()
-	orig := killPid
-	killPid = func(int, syscall.Signal) error { return syscall.EPERM }
-	t.Cleanup(func() { killPid = orig })
 	proc := NewProcess(ExtProcConfig{Name: "ghost"}, nil, nil)
+	proc.killPid = func(int, syscall.Signal) error { return syscall.EPERM }
 	proc.forkSrv = fs
 	proc.forkPid = 424242
 	err := proc.Stop(context.Background())
