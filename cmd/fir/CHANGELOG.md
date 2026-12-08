@@ -2,10 +2,15 @@
 
 ## [Unreleased]
 
+## [1.85.0] - 2026-12-08
+
 ### Added
 - `turn-collapse` builtin extension (off unless `turn-collapse.json` sets `"enabled": true` or `FIR_TURN_COLLAPSE=1`): a `collapse(back, digest)` tool lets the model replace the current turn or the last k user turns with a digest it writes; a size hint after each run; every collapse logged to `turn-collapse-<session id>.jsonl` next to the transcript.
 - Extension API `ctx.branch_to(entry_id | "root", summary)`: fork at an ancestor of the leaf with a branch summary; from a tool handler it applies after the tool batch and the turn continues on the new branch (kfet/agent v0.6.5 `ReplaceContext` hook).
 - Python SDK: `fir_ext.tool(..., enabled=fn)` advertises a tool only when `fn()` is true at init.
+
+### Changed
+- Model catalog regenerated: removed `openrouter/google/gemma-4-31b-it:tee`; changed pricing/limits for openrouter: deepseek/deepseek-v4-pro, deepseek/deepseek-v4-pro-0813, deepseek/deepseek-v4.1-flash, minimax/minimax-m3.1-flash, ~deepseek/deepseek-pro-latest.
 
 ## [1.84.0] - 2026-12-08
 
