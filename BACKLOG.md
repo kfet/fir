@@ -2,6 +2,29 @@
 
 Tracked follow-ups for fir. Items here are non-urgent but should not be lost.
 
+
+## ACP: updates not adopted (Dec 2026 review)
+
+Reviewed against agentclientprotocol.com/updates (through the Dec 7 2026
+auth status release). Skipped on purpose:
+
+- **`speed` config category** — fir has no fast-mode toggle or speed
+  selector to expose. Revisit if a provider fast mode becomes a fir setting.
+- **`model_config` category** — fir's only model-adjacent option is the
+  thinking level, already exposed as `thought_level`.
+- **Boolean config options** — fir exposes no on/off session options today;
+  nothing to convert.
+- **Subagent sessions** — fir's side queries and child boxes are not ACP
+  sessions. Exposing them needs a design for child session lifecycle,
+  cancellation and replay.
+- **ACP v2** — Preview, not stable. Revisit when it is final.
+- **`logout`** — deliberately unsupported: fir credentials are shared by
+  every mode on the host, so an ACP logout would sign the user out
+  everywhere. Use `fir auth logout`.
+- **`additionalDirectories`** — fir's tools are not confined to `cwd`, so
+  extra roots would only be an advisory prompt hint. Adopt if fir adds a
+  workspace-root restriction.
+
 ## MCP tasks: notifications and restart resume
 
 fir's tasks client (`pkg/mcp/tasks.go`) polls `tasks/get`. Not done:

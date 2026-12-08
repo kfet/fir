@@ -50,6 +50,7 @@ class AcpAgent:
     _stderr_task: Optional[asyncio.Task] = None
     _write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _initialized: bool = False
+    agent_capabilities: dict = field(default_factory=dict)  # from initialize
     _closed: bool = False
 
     # --- lifecycle -------------------------------------------------------
@@ -72,14 +73,25 @@ class AcpAgent:
         # ACP initialize: advertise our client capabilities.
         # We ignore the agent's reply; if it requires authenticate, session/new
         # will fail loudly and the user should pre-auth.
-        await self._request("initialize", {
+        # Opt in to the stabilized v1 session features the fleet log can
+        # render: multiple plans (plan_update/plan_removed), notices and
+        # compaction entries. Remember what the agent advertised.
+        res = await self._request("initialize", {
             "protocolVersion": 1,
+            "clientInfo": {"name": "acp-shepherd", "version": "1"},
             "clientCapabilities": {
                 "fs": {"readTextFile": False, "writeTextFile": False},
                 "terminal": False,
+                "plan": {},
+                "session": {"notices": {}, "compaction": {}},
             },
-        })
+        }) or {}
+        self.agent_capabilities = res.get("agentCapabilities") or {}
         self._initialized = True
+
+    def _session_capability(self, name: str) -> bool:
+        caps = self.agent_capabilities.get("sessionCapabilities") or {}
+        return caps.get(name) is not None
 
     async def new_session(self) -> str:
         if not self._initialized:
@@ -111,6 +123,12 @@ class AcpAgent:
         await self._notify("session/cancel", {"sessionId": self.session_id})
 
     async def close(self) -> None:
+        # Let the agent free the session first when it supports session/close.
+        if self.session_id and self._session_capability("close") and self.proc and self.proc.returncode is None:
+            try:
+                await self._request("session/close", {"sessionId": self.session_id}, timeout=5)
+            except Exception:
+                pass
         self._closed = True
         if self.proc and self.proc.returncode is None:
             try:

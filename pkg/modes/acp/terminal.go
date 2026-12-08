@@ -51,7 +51,7 @@ func embedTerminalInToolCall(conn acpConn, sessionID, toolCallID, terminalID str
 
 // AcpBashExecResult is the result of a foreground bash execution via ACP terminal.
 type AcpBashExecResult struct {
-	ExitCode *int
+	ExitCode *int64
 	Output   string
 }
 
@@ -63,7 +63,7 @@ func AcpBashExec(
 	sessionID, toolCallID, command, cwd string,
 	timeout int,
 ) (*AcpBashExecResult, error) {
-	outputByteLimit := defaultMaxBytes
+	outputByteLimit := int64(defaultMaxBytes)
 	terminal, err := conn.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{
 		SessionId:       acpsdk.SessionId(sessionID),
 		Command:         command,
@@ -73,7 +73,7 @@ func AcpBashExec(
 	if err != nil {
 		return nil, fmt.Errorf("create terminal: %w", err)
 	}
-	termID := terminal.TerminalId
+	termID := string(terminal.TerminalId)
 
 	ts.mu.Lock()
 	ts.pendingBashTerminals[toolCallID] = termID
@@ -86,8 +86,8 @@ func AcpBashExec(
 		ts.mu.Lock()
 		delete(ts.pendingBashTerminals, toolCallID)
 		ts.mu.Unlock()
-		conn.KillTerminal(context.Background(), acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: termID})
-		conn.ReleaseTerminal(context.Background(), acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: termID})
+		conn.KillTerminal(context.Background(), acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
+		conn.ReleaseTerminal(context.Background(), acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 		return nil, fmt.Errorf("aborted")
 	}
 
@@ -99,20 +99,20 @@ func AcpBashExec(
 		defer cancel()
 	}
 
-	exitResult, waitErr := conn.WaitForTerminalExit(execCtx, acpsdk.WaitForTerminalExitRequest{SessionId: sid, TerminalId: termID})
+	exitResult, waitErr := conn.WaitForTerminalExit(execCtx, acpsdk.WaitForTerminalExitRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 	if waitErr != nil && execCtx.Err() != nil && timeout > 0 {
 		timedOut = true
-		conn.KillTerminal(context.Background(), acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: termID})
+		conn.KillTerminal(context.Background(), acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 	} else if waitErr != nil {
 		ts.mu.Lock()
 		delete(ts.pendingBashTerminals, toolCallID)
 		ts.mu.Unlock()
-		conn.ReleaseTerminal(context.Background(), acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: termID})
+		conn.ReleaseTerminal(context.Background(), acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 		return nil, waitErr
 	}
 
-	output, _ := conn.TerminalOutput(context.Background(), acpsdk.TerminalOutputRequest{SessionId: sid, TerminalId: termID})
-	conn.ReleaseTerminal(context.Background(), acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: termID})
+	output, _ := conn.TerminalOutput(context.Background(), acpsdk.TerminalOutputRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
+	conn.ReleaseTerminal(context.Background(), acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 	ts.mu.Lock()
 	delete(ts.pendingBashTerminals, toolCallID)
 	ts.mu.Unlock()
@@ -141,7 +141,7 @@ func StartBackgroundCommand(
 	}
 	ts.mu.Unlock()
 
-	outputByteLimit := defaultMaxBytes
+	outputByteLimit := int64(defaultMaxBytes)
 	terminal, err := conn.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{
 		SessionId:       acpsdk.SessionId(sessionID),
 		Command:         command,
@@ -152,7 +152,7 @@ func StartBackgroundCommand(
 		return "", fmt.Errorf("create terminal: %w", err)
 	}
 
-	cmdID := terminal.TerminalId
+	cmdID := string(terminal.TerminalId)
 	ts.mu.Lock()
 	ts.backgroundTerminals[cmdID] = cmdID
 	ts.pendingBashTerminals[toolCallID] = cmdID
@@ -167,7 +167,7 @@ func GetBackgroundOutput(
 	conn acpConn,
 	ts *terminalState,
 	sessionID, commandID string,
-) (output string, isRunning bool, exitCode *int, err error) {
+) (output string, isRunning bool, exitCode *int64, err error) {
 	ts.mu.Lock()
 	termID, ok := ts.backgroundTerminals[commandID]
 	ts.mu.Unlock()
@@ -176,7 +176,7 @@ func GetBackgroundOutput(
 	}
 
 	result, err := conn.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{
-		SessionId: acpsdk.SessionId(sessionID), TerminalId: termID,
+		SessionId: acpsdk.SessionId(sessionID), TerminalId: acpsdk.TerminalId(termID),
 	})
 	if err != nil {
 		return "", false, nil, err
@@ -194,7 +194,7 @@ func KillBackgroundCommand(
 	conn acpConn,
 	ts *terminalState,
 	sessionID, commandID string,
-) (output string, exitCode *int, err error) {
+) (output string, exitCode *int64, err error) {
 	ts.mu.Lock()
 	termID, ok := ts.backgroundTerminals[commandID]
 	ts.mu.Unlock()
@@ -203,9 +203,9 @@ func KillBackgroundCommand(
 	}
 
 	sid := acpsdk.SessionId(sessionID)
-	conn.KillTerminal(ctx, acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: termID})
-	result, _ := conn.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{SessionId: sid, TerminalId: termID})
-	conn.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: termID})
+	conn.KillTerminal(ctx, acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
+	result, _ := conn.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
+	conn.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 
 	ts.mu.Lock()
 	delete(ts.backgroundTerminals, commandID)
@@ -231,8 +231,8 @@ func CleanupPendingBashTerminals(ctx context.Context, conn acpConn, ts *terminal
 
 	sid := acpsdk.SessionId(sessionID)
 	for _, termID := range pending {
-		conn.KillTerminal(ctx, acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: termID})
-		conn.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: termID})
+		conn.KillTerminal(ctx, acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
+		conn.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 	}
 }
 
@@ -248,7 +248,7 @@ func CleanupBackgroundTerminals(ctx context.Context, conn acpConn, ts *terminalS
 
 	sid := acpsdk.SessionId(sessionID)
 	for _, termID := range terminals {
-		conn.KillTerminal(ctx, acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: termID})
-		conn.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: termID})
+		conn.KillTerminal(ctx, acpsdk.KillTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
+		conn.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{SessionId: sid, TerminalId: acpsdk.TerminalId(termID)})
 	}
 }

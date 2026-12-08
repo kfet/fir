@@ -88,12 +88,12 @@ func TestResumeSessionSDK_At_ReturnsChildInMeta(t *testing.T) {
 	writeForkParent(t, pa.agentDir, cwd)
 	resp, err := pa.ResumeSession(context.Background(), acpsdk.ResumeSessionRequest{
 		SessionId: "parent-uuid", Cwd: cwd, McpServers: []acpsdk.McpServer{},
-		Meta: map[string]any{"at": "e2"},
+		Meta: toMeta(map[string]any{"at": "e2"}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sid, _ := resp.Meta["sessionId"].(string)
+	sid, _ := fromMeta(resp.Meta)["sessionId"].(string)
 	if sid == "" || pa.lookupSession(sid) == nil {
 		t.Fatalf("child sessionId in _meta = %q", sid)
 	}

@@ -137,14 +137,14 @@ func TestFirSession_NotificationWithMeta(t *testing.T) {
 	}
 
 	n := acpsdk.SessionNotification{
-		Meta:      meta,
+		Meta:      toMeta(meta),
 		SessionId: "test-session",
 		Update:    acpsdk.UpdateAgentMessageText("hello"),
 	}
 
 	// Verify the meta is set correctly.
 	// v0.13 types Meta as map[string]any directly.
-	metaMap := n.Meta
+	metaMap := fromMeta(n.Meta)
 	if metaMap == nil {
 		t.Fatal("Meta is nil, want a populated map[string]any")
 	}
@@ -152,9 +152,9 @@ func TestFirSession_NotificationWithMeta(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing %q in Meta", statusLineExtKey)
 	}
-	payload, ok := ext.(map[string]string)
+	payload, ok := ext.(map[string]any)
 	if !ok {
-		t.Fatalf("payload type = %T, want map[string]string", ext)
+		t.Fatalf("payload type = %T, want map[string]any", ext)
 	}
 	if payload["mood"] != "engaged" || payload["plan"] != "3/8" {
 		t.Errorf("payload = %v, want mood=engaged plan=3/8", payload)

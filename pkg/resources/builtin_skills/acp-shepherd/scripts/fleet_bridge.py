@@ -45,6 +45,11 @@ def colorize(kind: str) -> str:
         "tool_call": YELLOW,
         "tool_call_update": DIM + YELLOW,
         "plan": CYAN,
+        "plan_update": CYAN,
+        "plan_removed": DIM + CYAN,
+        "notice": RED,
+        "compaction_update": MAGENTA,
+        "usage_update": GREY,
         "user_message_chunk": BOLD + BLUE,
     }.get(kind, "")
 
@@ -88,6 +93,44 @@ def render(rec: dict) -> str:
             col2 = {"completed": GREEN, "in_progress": YELLOW, "pending": DIM}.get(st, "")
             lines.append(f"  {col2}{sym} {e.get('content','')}{RESET}")
         return "\n".join(lines) + "\n"
+
+    if kind == "plan_update":
+        items = (upd.get("plan") or {})
+        lines = [f"{prefix}plan {items.get('planId', '')}:"]
+        if items.get("type") == "markdown":
+            lines.append("  " + (items.get("content") or "").replace("\n", "\n  "))
+        for e in items.get("entries", []):
+            st = e.get("status", "?")
+            sym = {"completed": "✓", "in_progress": "●", "pending": "·"}.get(st, "?")
+            col2 = {"completed": GREEN, "in_progress": YELLOW, "pending": DIM}.get(st, "")
+            lines.append(f"  {col2}{sym} {e.get('content','')}{RESET}")
+        return "\n".join(lines) + "\n"
+
+    if kind == "plan_removed":
+        return f"{prefix}{upd.get('planId', '')}\n"
+
+    if kind == "notice":
+        sev = upd.get("severity", "info")
+        desc = upd.get("description")
+        return f"{prefix}{sev}: {upd.get('title', '')}" + (f" — {desc}" if desc else "") + "\n"
+
+    if kind == "compaction_update":
+        status = upd.get("status") or ""
+        out = f"{prefix}{status}"
+        summary = upd.get("summary") or []
+        text = " ".join(b.get("text", "") for b in summary if isinstance(b, dict))
+        if text:
+            out += f" {GREY}{text[:200]}{RESET}"
+        if upd.get("error"):
+            out += f" {RED}{upd['error']}{RESET}"
+        return out + "\n"
+
+    if kind == "usage_update":
+        used, size = upd.get("used", 0), upd.get("size", 0)
+        pct = f" ({100 * used // size}%)" if size else ""
+        cost = upd.get("cost") or {}
+        cost_s = f" {cost.get('amount', 0):.4f} {cost.get('currency', '')}" if cost else ""
+        return f"{prefix}{used}/{size}{pct}{cost_s}\n"
 
     # Fallback: compact JSON.
     return prefix + DIM + json.dumps(upd)[:200] + RESET + "\n"

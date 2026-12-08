@@ -112,7 +112,7 @@ func TestForkSession_MetaAt(t *testing.T) {
 	parent := writeForkParent(t, pa.agentDir, cwd)
 	before, _ := os.ReadFile(parent)
 	resp, err := pa.UnstableForkSession(context.Background(), acpsdk.UnstableForkSessionRequest{
-		SessionId: "parent-uuid", Cwd: cwd, Meta: map[string]any{"at": "e2", "k": "v"},
+		SessionId: "parent-uuid", Cwd: cwd, Meta: toMeta(map[string]any{"at": "e2", "k": "v"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestForkSession_DanglingToolUse(t *testing.T) {
 
 	// Explicit at on the mid-tool-call entry is rejected.
 	if _, err := pa.UnstableForkSession(context.Background(), acpsdk.UnstableForkSessionRequest{
-		SessionId: "dangle-uuid", Cwd: cwd, Meta: map[string]any{"at": "e2"},
+		SessionId: "dangle-uuid", Cwd: cwd, Meta: toMeta(map[string]any{"at": "e2"}),
 	}); err == nil || !strings.Contains(err.Error(), "tool call") {
 		t.Fatalf("err = %v, want dangling tool call rejection", err)
 	}

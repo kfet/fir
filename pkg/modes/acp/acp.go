@@ -57,8 +57,10 @@ type firSession struct {
 	agentDir        string
 	plan            *planTracker
 	termState       *terminalState
-	pendingArgs     sync.Map // toolCallID → map[string]any
-	pendingTitles   sync.Map // toolCallID → string (title sent at tool call start)
+	pendingArgs     sync.Map     // toolCallID → map[string]any
+	pendingTitles   sync.Map     // toolCallID → string (title sent at tool call start)
+	compactionID    atomic.Value // string: id of the auto-compaction in progress
+	messageID       atomic.Value // string: messageId of the assistant message being streamed
 	resumeMu        sync.Mutex
 	lastResumeList  []store.SessionListInfo
 	configAccessor  thinkingAccessor          // nil → use session (for testing)
@@ -120,6 +122,9 @@ type firAgent struct {
 	clientCaps  acpsdk.ClientCapabilities
 	authMethods []ExtendedAuthMethod
 	authStorage *auth.AuthStorage // global auth storage from Initialize, shared by all sessions
+	// authProviders are the model providers known at Initialize; auth/status
+	// reports the ones with credentials as accounts.
+	authProviders []string
 	// authExtSetup holds auth-provider extensions started eagerly in
 	// Initialize so their OAuth providers are registered before
 	// authMethods is built. Sessions exclude these names from their own
@@ -364,7 +369,7 @@ func (pa *firAgent) createSession(ctx context.Context, sessionID, cwd, transcrip
 		settingsManager: result.SettingsManager,
 		cwd:             result.Cwd,
 		agentDir:        result.AgentDir,
-		plan:            &planTracker{conn: pa.conn, sessionID: sessionID},
+		plan:            &planTracker{conn: pa.conn, sessionID: sessionID, ops: pa.features().planOps},
 		termState:       newTerminalState(),
 		mcpManager:      result.MCPManager,
 		mcpStatus:       mcp.StatusFunc(result.MCPManager),
@@ -620,6 +625,22 @@ func (pa *firAgent) sendNotice(sessionID, level, kind, text string) {
 	if pa.conn == nil {
 		return
 	}
+	if pa.features().notices {
+		// Stable notice session update (ACP v1 opt-in). fir's kind rides in
+		// _meta so clients can still tell notices apart.
+		err := pa.conn.SessionUpdate(context.Background(), acpsdk.SessionNotification{
+			SessionId: acpsdk.SessionId(sessionID),
+			Update: acpsdk.SessionUpdate{Notice: &acpsdk.SessionUpdateNotice{
+				Severity: noticeSeverity(level),
+				Title:    text,
+				Meta:     toMeta(map[string]any{"kind": kind}),
+			}},
+		})
+		if err != nil {
+			firlog.Warn("acp notice: delivery failed", "session", sessionID, "kind", kind, "err", err)
+		}
+		return
+	}
 	err := pa.conn.NotifyExtension(context.Background(), NoticeMethod, noticeParams{
 		SessionId: sessionID,
 		Level:     level,
@@ -628,6 +649,18 @@ func (pa *firAgent) sendNotice(sessionID, level, kind, text string) {
 	})
 	if err != nil {
 		firlog.Warn("acp notice: delivery failed", "session", sessionID, "kind", kind, "err", err)
+	}
+}
+
+// noticeSeverity maps fir's notice levels onto the ACP severity enum.
+func noticeSeverity(level string) acpsdk.NoticeSeverity {
+	switch level {
+	case "error":
+		return acpsdk.NoticeSeverityError
+	case "warning":
+		return acpsdk.NoticeSeverityWarning
+	default:
+		return acpsdk.NoticeSeverityInfo
 	}
 }
 

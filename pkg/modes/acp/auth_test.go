@@ -92,7 +92,7 @@ func TestToSDKAuthMethods(t *testing.T) {
 	if agentMethod.Id != "env-openai" {
 		t.Errorf("sdk[0].Agent.Id = %q, want env-openai", agentMethod.Id)
 	}
-	meta := agentMethod.Meta
+	meta := fromMeta(agentMethod.Meta)
 	if meta == nil {
 		t.Fatal("sdk[0].Agent.Meta should be populated")
 	}
@@ -217,7 +217,7 @@ func TestBuildAuthMethods_TerminalAuthCapability(t *testing.T) {
 
 	// Simulate a client that supports terminal-auth (like Zed).
 	caps := acpsdk.ClientCapabilities{
-		Meta: map[string]any{"terminal-auth": true},
+		Meta: toMeta(map[string]any{"terminal-auth": true}),
 	}
 	methods := buildAuthMethods(auth, reg, caps)
 

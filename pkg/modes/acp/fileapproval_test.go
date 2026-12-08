@@ -22,9 +22,10 @@ func TestMCPFileApproval(t *testing.T) {
 	p := conn.permissions[0]
 	assert.Equal(t, "s1", string(p.SessionId))
 	assert.Equal(t, "tc1", string(p.ToolCall.ToolCallId))
-	require.NotNil(t, p.ToolCall.Title)
-	assert.Contains(t, *p.ToolCall.Title, "/tmp/a.pdf")
-	assert.Contains(t, *p.ToolCall.Title, `"drive"`)
+	title, ok := p.ToolCall.Title.Value()
+	require.True(t, ok)
+	assert.Contains(t, title, "/tmp/a.pdf")
+	assert.Contains(t, title, `"drive"`)
 
 	conn.permissionOption = fileApprovalReject
 	ok, err = mcpFileApproval(conn, "s1")(context.Background(), req)

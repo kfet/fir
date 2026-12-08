@@ -161,7 +161,7 @@ func newSessionNotFound(sessionID string) *acpsdk.RequestError {
 	return &acpsdk.RequestError{
 		Code:    SessionNotFoundError,
 		Message: "Session not found",
-		Data:    map[string]any{"sessionId": sessionID},
+		Data:    rawJSON(map[string]any{"sessionId": sessionID}),
 	}
 }
 

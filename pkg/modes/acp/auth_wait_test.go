@@ -14,8 +14,8 @@ import (
 
 func waitReq(method, id string) acpsdk.AuthenticateRequest {
 	return acpsdk.AuthenticateRequest{
-		MethodId: method,
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true, "id": id, "wait": true}},
+		MethodId: acpsdk.AuthMethodId(method),
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true, "id": id, "wait": true}}),
 	}
 }
 
@@ -23,8 +23,8 @@ func waitReq(method, id string) acpsdk.AuthenticateRequest {
 func startForWait(t *testing.T, pa *firAgent, method string) string {
 	t.Helper()
 	resp, err := pa.handleAuthenticate(context.Background(), acpsdk.AuthenticateRequest{
-		MethodId: method,
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		MethodId: acpsdk.AuthMethodId(method),
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("call 1: %v", err)
@@ -37,7 +37,7 @@ func startForWait(t *testing.T, pa *firAgent, method string) string {
 }
 
 func TestParseAuthMeta_Wait(t *testing.T) {
-	if !parseAuthMeta(map[string]any{"auth": map[string]any{"wait": true}}).Wait {
+	if !parseAuthMeta(toMeta(map[string]any{"auth": map[string]any{"wait": true}})).Wait {
 		t.Fatal("wait not parsed")
 	}
 }

@@ -49,8 +49,8 @@ func TestClassifyPaste(t *testing.T) {
 
 func classifyReq(method, id, text string) acpsdk.AuthenticateRequest {
 	return acpsdk.AuthenticateRequest{
-		MethodId: method,
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true, "id": id, "redirect": text, "classify": true}},
+		MethodId: acpsdk.AuthMethodId(method),
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true, "id": id, "redirect": text, "classify": true}}),
 	}
 }
 

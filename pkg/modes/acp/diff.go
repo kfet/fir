@@ -47,7 +47,7 @@ func ParseDiffForAcp(diffText, filePath string, firstChangedLine int) (content [
 		if line == 0 {
 			line = 1
 		}
-		locations = append(locations, acpsdk.ToolCallLocation{Path: filePath, Line: &line})
+		locations = append(locations, acpsdk.ToolCallLocation{Path: filePath, Line: acpsdk.Ptr(int64(line))})
 		var oldPtr *string
 		if len(oldLines) > 0 {
 			s := strings.Join(oldLines, "\n")

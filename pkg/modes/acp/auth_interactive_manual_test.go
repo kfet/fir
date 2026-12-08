@@ -67,7 +67,7 @@ func TestInteractiveAuth_ManualRedirectPaste(t *testing.T) {
 
 	resp, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-manual-prov",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("call 1: %v", err)
@@ -86,7 +86,7 @@ func TestInteractiveAuth_ManualRedirectPaste(t *testing.T) {
 	if got := u.Query().Get("redirect_uri"); got != manual {
 		t.Errorf("URL redirect_uri = %q, want manual", got)
 	}
-	shortURL, _ := resp.Meta["auth"].(map[string]any)["short_url"].(string)
+	shortURL, _ := fromMeta(resp.Meta)["auth"].(map[string]any)["short_url"].(string)
 	su, err := url.Parse(shortURL)
 	if err != nil || !strings.HasPrefix(shortURL, "https://short.example/x?") {
 		t.Fatalf("short_url = %q", shortURL)
@@ -97,10 +97,10 @@ func TestInteractiveAuth_ManualRedirectPaste(t *testing.T) {
 
 	resp2, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-manual-prov",
-		Meta: map[string]any{"auth": map[string]any{
+		Meta: toMeta(map[string]any{"auth": map[string]any{
 			"interactive": true, "id": id,
 			"redirect": "PASTEDCODE#" + u.Query().Get("state"),
-		}},
+		}}),
 	})
 	if err != nil {
 		t.Fatalf("call 2: %v", err)

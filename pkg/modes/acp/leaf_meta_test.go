@@ -24,7 +24,7 @@ func TestPromptResponse_LeafIdMeta_ForkableAtLeaf(t *testing.T) {
 	if pr.StopReason != acpsdk.StopReasonEndTurn {
 		t.Errorf("stopReason = %q", pr.StopReason)
 	}
-	leaf, _ := pr.Meta["leafId"].(string)
+	leaf, _ := fromMeta(pr.Meta)["leafId"].(string)
 	if leaf != "e2" {
 		t.Fatalf("_meta.leafId = %v, want e2", pr.Meta)
 	}

@@ -122,12 +122,9 @@ type authMetaIn struct {
 // parseAuthMeta extracts the auth fields from an authenticate request's _meta.
 // Returns zero-value (Interactive=false) for any shape we don't recognise so
 // callers fall through to the legacy blocking branch.
-func parseAuthMeta(meta any) authMetaIn {
+func parseAuthMeta(meta acpsdk.Meta) authMetaIn {
 	out := authMetaIn{}
-	m, ok := meta.(map[string]any)
-	if !ok {
-		return out
-	}
+	m := fromMeta(meta)
 	a, ok := m["auth"].(map[string]any)
 	if !ok {
 		return out
@@ -180,7 +177,7 @@ func authResponseMeta(state, id, url, shortURL, instructions string) map[string]
 func (pa *firAgent) authenticateOAuthInteractive(reqCtx context.Context, method *ExtendedAuthMethod, in authMetaIn) (acpsdk.AuthenticateResponse, error) {
 	if in.Cancel {
 		pa.cancelPendingAuthFor(method.Id, in.ID)
-		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateCancelled, in.ID, "", "", "")}, nil
+		return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateCancelled, in.ID, "", "", ""))}, nil
 	}
 
 	if in.Wait {
@@ -300,7 +297,7 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 		pending.authURL.Store(info.URL)
 		firlog.Info("acp oauth interactive: auth url ready", "method", pl.methodID, "id", pending.id, "url", info.URL, "short_url", info.ShortURL)
 		return acpsdk.AuthenticateResponse{
-			Meta: authResponseMeta(authStateNeedsRedirect, pending.id, info.URL, info.ShortURL, info.Instructions),
+			Meta: toMeta(authResponseMeta(authStateNeedsRedirect, pending.id, info.URL, info.ShortURL, info.Instructions)),
 		}, nil
 	case err := <-pending.done:
 		// Login finished without ever producing a URL.
@@ -308,7 +305,7 @@ func (pa *firAgent) startPendingLogin(reqCtx context.Context, pl pendingLogin) (
 		if err != nil {
 			return acpsdk.AuthenticateResponse{}, fmt.Errorf("oauth login failed for %s: %w", pl.label, err)
 		}
-		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateOK, pending.id, "", "", "")}, nil
+		return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateOK, pending.id, "", "", ""))}, nil
 	case <-reqCtx.Done():
 		// Caller went away before we got a URL. Tear down — without a URL
 		// there's nothing meaningful to resume on a follow-up call.
@@ -334,10 +331,10 @@ func (pa *firAgent) completePendingAuth(reqCtx context.Context, methodID string,
 	}
 	if in.Classify {
 		if pending == nil {
-			return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateUnknownLogin, id, "", "", "")}, nil
+			return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateUnknownLogin, id, "", "", ""))}, nil
 		}
 		if !classifyPaste(pending.url(), redirect) {
-			return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateNotAPaste, id, "", "", "")}, nil
+			return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateNotAPaste, id, "", "", ""))}, nil
 		}
 	}
 	if id == "" {
@@ -357,7 +354,7 @@ func (pa *firAgent) completePendingAuth(reqCtx context.Context, methodID string,
 		if err != nil {
 			return acpsdk.AuthenticateResponse{}, err
 		}
-		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateOK, id, "", "", "")}, nil
+		return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateOK, id, "", "", ""))}, nil
 	case <-reqCtx.Done():
 		// Caller hung up before we could submit. Cancel the parked goroutine
 		// so it doesn't sit on the paste channel forever.
@@ -373,7 +370,7 @@ func (pa *firAgent) completePendingAuth(reqCtx context.Context, methodID string,
 			return acpsdk.AuthenticateResponse{}, fmt.Errorf("oauth login failed for %s: %w", pending.label, err)
 		}
 		firlog.Info("acp oauth interactive: login completed", "method", pending.methodID, "id", id)
-		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateOK, id, "", "", "")}, nil
+		return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateOK, id, "", "", ""))}, nil
 	case <-reqCtx.Done():
 		// Submitted the paste but caller hung up before Login finished.
 		// Cancel the goroutine and unregister so the entry doesn't orphan
@@ -400,12 +397,12 @@ func (pa *firAgent) waitPendingAuth(reqCtx context.Context, methodID, id string)
 	// The flow is over either way; drop it so a late call 2 fails fast.
 	pa.unregisterPendingAuth(id, pending)
 	if pending.cancelled.Load() {
-		return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateCancelled, id, "", "", "")}, nil
+		return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateCancelled, id, "", "", ""))}, nil
 	}
 	if pending.result != nil {
 		return acpsdk.AuthenticateResponse{}, fmt.Errorf("oauth login failed for %s: %w", pending.label, pending.result)
 	}
-	return acpsdk.AuthenticateResponse{Meta: authResponseMeta(authStateOK, id, "", "", "")}, nil
+	return acpsdk.AuthenticateResponse{Meta: toMeta(authResponseMeta(authStateOK, id, "", "", ""))}, nil
 }
 
 func (pa *firAgent) registerPendingAuth(p *pendingAuth) {

@@ -21,24 +21,26 @@ func mcpElicitation(conn acpConn, sessionID string, caps *acpsdk.ElicitationCapa
 	}
 	// An empty elicitation object predates modes and means form.
 	modes := mcp.ElicitModes{Form: caps.Form != nil || caps.Url == nil, URL: caps.Url != nil}
-	meta := map[string]any{"sessionId": sessionID}
+	scope := &acpsdk.ElicitationSessionScope{SessionId: acpsdk.SessionId(sessionID)}
+	// _meta.sessionId predates the session scope; older clients read it.
+	meta := toMeta(map[string]any{"sessionId": sessionID})
 	fn := func(ctx context.Context, req *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
 		p := req.Params
-		var areq acpsdk.UnstableCreateElicitationRequest
+		var areq acpsdk.CreateElicitationRequest
 		switch p.Mode {
 		case "url":
 			if !modes.URL {
 				return &sdk.ElicitResult{Action: "decline"}, nil
 			}
-			areq.Url = &acpsdk.UnstableCreateElicitationUrl{
-				Meta: meta, Mode: "url", Message: mcp.ElicitMessage(req),
-				ElicitationId: acpsdk.UnstableElicitationId(p.ElicitationID), Url: p.URL,
+			areq.Url = &acpsdk.CreateElicitationUrl{
+				Session: scope, Meta: meta, Mode: "url", Message: mcp.ElicitMessage(req),
+				ElicitationId: acpsdk.ElicitationId(p.ElicitationID), Url: p.URL,
 			}
 		case "", "form":
 			if !modes.Form {
 				return &sdk.ElicitResult{Action: "decline"}, nil
 			}
-			var schema acpsdk.UnstableElicitationSchema
+			var schema acpsdk.ElicitationSchema
 			if p.RequestedSchema != nil {
 				b, err := json.Marshal(p.RequestedSchema)
 				if err != nil {
@@ -48,19 +50,23 @@ func mcpElicitation(conn acpConn, sessionID string, caps *acpsdk.ElicitationCapa
 					return nil, fmt.Errorf("elicitation schema: %w", err)
 				}
 			}
-			areq.Form = &acpsdk.UnstableCreateElicitationForm{
-				Meta: meta, Mode: "form", Message: mcp.ElicitMessage(req), RequestedSchema: schema,
+			areq.Form = &acpsdk.CreateElicitationForm{
+				Session: scope, Meta: meta, Mode: "form", Message: mcp.ElicitMessage(req), RequestedSchema: schema,
 			}
 		default:
 			return &sdk.ElicitResult{Action: "decline"}, nil
 		}
-		resp, err := conn.UnstableCreateElicitation(ctx, areq)
+		resp, err := conn.CreateElicitation(ctx, areq)
 		if err != nil {
 			return nil, err
 		}
 		switch {
 		case resp.Accept != nil:
-			return &sdk.ElicitResult{Action: "accept", Content: resp.Accept.Content}, nil
+			content, err := elicitContent(resp.Accept.Content)
+			if err != nil {
+				return nil, err
+			}
+			return &sdk.ElicitResult{Action: "accept", Content: content}, nil
 		case resp.Cancel != nil:
 			return &sdk.ElicitResult{Action: "cancel"}, nil
 		default:
@@ -68,4 +74,21 @@ func mcpElicitation(conn acpConn, sessionID string, caps *acpsdk.ElicitationCapa
 		}
 	}
 	return fn, modes
+}
+
+// elicitContent converts typed ACP form values to the generic map the MCP SDK
+// expects.
+func elicitContent(in map[string]acpsdk.ElicitationContentValue) (map[string]any, error) {
+	if in == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("elicitation content: %w", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, fmt.Errorf("elicitation content: %w", err)
+	}
+	return out, nil
 }

@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"testing"
@@ -61,8 +62,9 @@ func findTool(t *testing.T, tools []agent.AgentTool, name string) agent.AgentToo
 	return agent.AgentTool{}
 }
 
-func extMeta(t *testing.T, meta map[string]any) map[string]any {
+func extMeta(t *testing.T, raw acpsdk.Meta) map[string]any {
 	t.Helper()
+	meta := fromMeta(raw)
 	v, ok := meta[mcpExtKey].(map[string]any)
 	if !ok {
 		t.Fatalf("missing _meta[%q] in %v", mcpExtKey, meta)
@@ -131,19 +133,21 @@ func TestHandleEvent_MCPToolPassthrough(t *testing.T) {
 	}
 
 	up := ups[1].Update.ToolCallUpdate
-	end := extMeta(t, up.Meta)
+	upMeta, _ := up.Meta.Value()
+	end := extMeta(t, upMeta)
 	if end["server"] != "ui" || end["toolMeta"] == nil {
 		t.Errorf("end meta = %v", end)
 	}
 	if rm, _ := end["resultMeta"].(map[string]any); rm["demo"] != "result-meta" {
 		t.Errorf("resultMeta = %v", end["resultMeta"])
 	}
-	if sc, _ := end["structuredContent"].(map[string]any); sc["n"] != json.Number("2") { // go-sdk >= v1.9.0 uses UseNumber
+	if sc, _ := end["structuredContent"].(map[string]any); fmt.Sprint(sc["n"]) != "2" { // number type depends on the decoder
 		t.Errorf("structuredContent = %v", end["structuredContent"])
 	}
 
 	var gotRes, gotLink bool
-	for _, c := range up.Content {
+	upContent, _ := up.Content.Value()
+	for _, c := range upContent {
 		if c.Content == nil {
 			continue
 		}
@@ -178,7 +182,7 @@ func TestHandleEvent_NonMCPToolHasNoPassthroughMeta(t *testing.T) {
 		if u.Update.ToolCall != nil && u.Update.ToolCall.Meta != nil {
 			t.Errorf("start meta = %v", u.Update.ToolCall.Meta)
 		}
-		if u.Update.ToolCallUpdate != nil && u.Update.ToolCallUpdate.Meta != nil {
+		if u.Update.ToolCallUpdate != nil && !u.Update.ToolCallUpdate.Meta.IsUnset() {
 			t.Errorf("update meta = %v", u.Update.ToolCallUpdate.Meta)
 		}
 	}
@@ -262,7 +266,7 @@ func TestMCPToolEndMeta_FromDetailsOnly(t *testing.T) {
 		"server": "ui", "tool": "show_app", "structuredContent": map[string]any{"a": 1.0},
 		"resources": []any{map[string]any{"type": "resource_link", "uri": mcptest.LinkURI, "name": "doc"}},
 	}}}
-	v := extMeta(t, mcpToolEndMeta(&firSession{}, "mcp__ui__show_app", result))
+	v := extMeta(t, toMeta(mcpToolEndMeta(&firSession{}, "mcp__ui__show_app", result)))
 	if v["server"] != "ui" || v["tool"] != "show_app" || v["structuredContent"] == nil {
 		t.Errorf("meta = %v", v)
 	}

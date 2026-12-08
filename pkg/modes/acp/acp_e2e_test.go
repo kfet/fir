@@ -50,6 +50,14 @@ func (c *e2eClient) SessionUpdate(_ context.Context, n acpsdk.SessionNotificatio
 	return nil
 }
 
+func (c *e2eClient) CompleteElicitation(context.Context, acpsdk.CompleteElicitationNotification) error {
+	return nil
+}
+
+func (c *e2eClient) CreateElicitation(context.Context, acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
+	return acpsdk.CreateElicitationResponse{Decline: &acpsdk.CreateElicitationDecline{Action: "decline"}}, nil
+}
+
 func (c *e2eClient) ReadTextFile(_ context.Context, _ acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
 	return acpsdk.ReadTextFileResponse{}, nil
 }

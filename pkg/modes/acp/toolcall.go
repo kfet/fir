@@ -72,7 +72,7 @@ func BuildToolLocations(toolName string, args map[string]interface{}) []acpsdk.T
 	switch toolName {
 	case "read":
 		if offset, ok := args["offset"].(float64); ok {
-			return []acpsdk.ToolCallLocation{{Path: filePath, Line: intPtr(int(offset))}}
+			return []acpsdk.ToolCallLocation{{Path: filePath, Line: acpsdk.Ptr(int64(offset))}}
 		}
 		return []acpsdk.ToolCallLocation{{Path: filePath}}
 	case "write", "edit":
@@ -427,7 +427,7 @@ func terminalContent(terminalID string) acpsdk.ToolCallContent {
 	return acpsdk.ToolCallContent{
 		Terminal: &acpsdk.ToolCallContentTerminal{
 			Type:       "terminal",
-			TerminalId: terminalID,
+			TerminalId: acpsdk.TerminalId(terminalID),
 		},
 	}
 }

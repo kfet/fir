@@ -86,7 +86,7 @@ func TestInteractiveAuth_HappyPath(t *testing.T) {
 	// Call 1.
 	resp, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-happy",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("call 1: %v", err)
@@ -105,11 +105,11 @@ func TestInteractiveAuth_HappyPath(t *testing.T) {
 	// Call 2.
 	resp2, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-happy",
-		Meta: map[string]any{"auth": map[string]any{
+		Meta: toMeta(map[string]any{"auth": map[string]any{
 			"interactive": true,
 			"id":          gotID,
 			"redirect":    wantPaste,
-		}},
+		}}),
 	})
 	if err != nil {
 		t.Fatalf("call 2: %v", err)
@@ -145,7 +145,7 @@ func TestInteractiveAuth_CachedCredsNoUserInput(t *testing.T) {
 
 	resp, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-cached",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("call 1: %v", err)
@@ -175,7 +175,7 @@ func TestInteractiveAuth_LoginErrorBeforeURL(t *testing.T) {
 
 	_, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-err",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -206,7 +206,7 @@ func TestInteractiveAuth_Cancel(t *testing.T) {
 	// Call 1.
 	resp, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-cancel",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("call 1: %v", err)
@@ -219,7 +219,7 @@ func TestInteractiveAuth_Cancel(t *testing.T) {
 	// Cancel.
 	resp2, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-cancel",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true, "cancel": true, "id": gotID}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true, "cancel": true, "id": gotID}}),
 	})
 	if err != nil {
 		t.Fatalf("cancel: %v", err)
@@ -243,11 +243,11 @@ func TestInteractiveAuth_RedirectWithoutPending(t *testing.T) {
 
 	_, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-orphan",
-		Meta: map[string]any{"auth": map[string]any{
+		Meta: toMeta(map[string]any{"auth": map[string]any{
 			"interactive": true,
 			"id":          "auth-bogus",
 			"redirect":    "https://x/cb?code=1",
-		}},
+		}}),
 	})
 	if err == nil {
 		t.Fatal("expected error for redirect without pending login")
@@ -325,7 +325,7 @@ func TestInteractiveAuth_ConcurrentSameMethod(t *testing.T) {
 	// Start two pendings.
 	r1, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-concurrent",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("start 1: %v", err)
@@ -333,7 +333,7 @@ func TestInteractiveAuth_ConcurrentSameMethod(t *testing.T) {
 	_, id1, _, _ := authMetaFromResponse(t, r1)
 	r2, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-concurrent",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true}}),
 	})
 	if err != nil {
 		t.Fatalf("start 2: %v", err)
@@ -346,13 +346,13 @@ func TestInteractiveAuth_ConcurrentSameMethod(t *testing.T) {
 	// Complete both, in reverse order.
 	if _, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-concurrent",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true, "id": id2, "redirect": "paste-2"}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true, "id": id2, "redirect": "paste-2"}}),
 	}); err != nil {
 		t.Fatalf("complete 2: %v", err)
 	}
 	if _, err := pa.handleAuthenticate(ctx, acpsdk.AuthenticateRequest{
 		MethodId: "oauth-scripted-concurrent",
-		Meta:     map[string]any{"auth": map[string]any{"interactive": true, "id": id1, "redirect": "paste-1"}},
+		Meta:     toMeta(map[string]any{"auth": map[string]any{"interactive": true, "id": id1, "redirect": "paste-1"}}),
 	}); err != nil {
 		t.Fatalf("complete 1: %v", err)
 	}
@@ -373,8 +373,7 @@ func TestInteractiveAuth_ConcurrentSameMethod(t *testing.T) {
 // response's Meta. Fails the test on shape mismatch.
 func authMetaFromResponse(t *testing.T, resp acpsdk.AuthenticateResponse) (state, id, url, instructions string) {
 	t.Helper()
-	// v0.13 typed Meta as map[string]any; no assertion needed.
-	m := resp.Meta
+	m := fromMeta(resp.Meta)
 	if m == nil {
 		t.Fatalf("response Meta is nil, want a populated map[string]any")
 	}

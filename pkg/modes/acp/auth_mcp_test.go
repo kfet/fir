@@ -46,7 +46,7 @@ func newAgentForMCPAuthTest(t *testing.T, login mcpLoginFunc) *firAgent {
 }
 
 func mcpAuthReq(method string, auth map[string]any) acpsdk.AuthenticateRequest {
-	return acpsdk.AuthenticateRequest{MethodId: method, Meta: map[string]any{"auth": auth}}
+	return acpsdk.AuthenticateRequest{MethodId: acpsdk.AuthMethodId(method), Meta: toMeta(map[string]any{"auth": auth})}
 }
 
 func mcpCall1(sessionID string) map[string]any {
@@ -241,9 +241,9 @@ func TestMCPAuth_Call1Errors(t *testing.T) {
 			if tc.noMgr {
 				pa.sessions[mcpTestSession].mcpManager = nil
 			}
-			req := acpsdk.AuthenticateRequest{MethodId: tc.method}
+			req := acpsdk.AuthenticateRequest{MethodId: acpsdk.AuthMethodId(tc.method)}
 			if tc.auth != nil {
-				req.Meta = map[string]any{"auth": tc.auth}
+				req.Meta = toMeta(map[string]any{"auth": tc.auth})
 			}
 			_, err := pa.handleAuthenticate(testCtx(t), req)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {

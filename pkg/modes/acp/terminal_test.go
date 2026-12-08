@@ -67,7 +67,7 @@ func TestTerminalState_BackgroundTracking(t *testing.T) {
 func TestAcpBashExec_Success(t *testing.T) {
 	mc := newMockConn()
 	mc.terminalOutput = "hello\n"
-	exitCode := 0
+	exitCode := int64(0)
 	mc.terminalExit = &exitCode
 
 	ts := newTerminalState()
@@ -199,7 +199,7 @@ func TestKillBackgroundCommand_NotFound(t *testing.T) {
 func TestKillBackgroundCommand_Success(t *testing.T) {
 	mc := newMockConn()
 	mc.terminalOutput = "final output"
-	exitCode := 137
+	exitCode := int64(137)
 	mc.terminalExit = &exitCode
 	ts := newTerminalState()
 	ts.backgroundTerminals["cmd1"] = "term1"

@@ -18,7 +18,7 @@ func countInProgressToolUpdates(updates []acpsdk.SessionNotification, toolCallID
 		if tc == nil || string(tc.ToolCallId) != toolCallID {
 			continue
 		}
-		if tc.Status != nil && *tc.Status == acpsdk.ToolCallStatus("in_progress") {
+		if st, ok := tc.Status.Value(); ok && st == acpsdk.ToolCallStatus("in_progress") {
 			n++
 		}
 	}
@@ -180,14 +180,15 @@ func TestToolExecutionUpdate_StatusMessageBecomesTitle(t *testing.T) {
 		if tc == nil || string(tc.ToolCallId) != "tc-5" {
 			continue
 		}
-		if tc.Title == nil {
+		title, ok := tc.Title.Value()
+		if !ok {
 			t.Fatalf("tool_call_update for tc-5 has nil Title")
 		}
-		if *tc.Title != "rl-reset 7/60" {
-			t.Fatalf("Title = %q, want %q", *tc.Title, "rl-reset 7/60")
+		if title != "rl-reset 7/60" {
+			t.Fatalf("Title = %q, want %q", title, "rl-reset 7/60")
 		}
-		if len(tc.Content) != 1 {
-			t.Fatalf("expected status message content to be kept, got %d items", len(tc.Content))
+		if content, _ := tc.Content.Value(); len(content) != 1 {
+			t.Fatalf("expected status message content to be kept, got %d items", len(content))
 		}
 		found = true
 	}
@@ -280,8 +281,8 @@ func TestToolExecutionEnd_RestoresTitle(t *testing.T) {
 	if last == nil || string(last.ToolCallId) != "tc-7" {
 		t.Fatalf("expected final update for tc-7, got %+v", updates[len(updates)-1].Update)
 	}
-	if last.Title == nil || *last.Title != startTitle {
-		t.Fatalf("final Title = %v, want %q", last.Title, startTitle)
+	if title, ok := last.Title.Value(); !ok || title != startTitle {
+		t.Fatalf("final Title = %v, want %q", last.Title.Ptr(), startTitle)
 	}
 	if _, ok := entry.pendingTitles.Load("tc-7"); ok {
 		t.Fatalf("pendingTitles must be cleaned up after the call ends")
@@ -309,8 +310,8 @@ func TestToolExecutionUpdate_NoStatusMessageLeavesTitleNil(t *testing.T) {
 		if tc == nil || string(tc.ToolCallId) != "tc-6" {
 			continue
 		}
-		if tc.Title != nil {
-			t.Fatalf("Title = %q, want nil for an update with no status message", *tc.Title)
+		if title, ok := tc.Title.Value(); ok {
+			t.Fatalf("Title = %q, want nil for an update with no status message", title)
 		}
 	}
 }

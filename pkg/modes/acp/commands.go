@@ -211,10 +211,19 @@ func (pa *firAgent) handleSlashCommand(sessionID string, entry *firSession, comm
 // ============================================================================
 
 func cmdCompact(ctx *commandContext, args string) {
-	if _, err := ctx.entry.session.RunCompaction(context.Background(), args); err != nil {
+	id := newCompactionID()
+	ctx.agent.sendCompactionUpdate(ctx.sessionID, id, acpsdk.CompactionStatusInProgress, "", "")
+	res, err := ctx.entry.session.RunCompaction(context.Background(), args)
+	if err != nil {
+		ctx.agent.sendCompactionUpdate(ctx.sessionID, id, acpsdk.CompactionStatusFailed, "", err.Error())
 		ctx.sendMessage(fmt.Sprintf("Compaction failed: %v", err))
 		return
 	}
+	summary := ""
+	if res != nil {
+		summary = res.Summary
+	}
+	ctx.agent.sendCompactionUpdate(ctx.sessionID, id, acpsdk.CompactionStatusCompleted, summary, "")
 	if ctx.entry.session.HasPendingWork() {
 		go func() { _ = ctx.entry.session.Agent.Continue() }()
 		ctx.sendMessage("Session compacted successfully. Resuming.")

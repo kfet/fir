@@ -28,8 +28,10 @@ type acpConn interface {
 	ReadTextFile(ctx context.Context, params acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error)
 	WriteTextFile(ctx context.Context, params acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error)
 	RequestPermission(ctx context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error)
-	// UnstableCreateElicitation asks the user for input (elicitation/create).
-	UnstableCreateElicitation(ctx context.Context, params acpsdk.UnstableCreateElicitationRequest) (acpsdk.UnstableCreateElicitationResponse, error)
+	// CreateElicitation asks the user for input (elicitation/create).
+	CreateElicitation(ctx context.Context, params acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error)
+	// UnstableAuthStatusUpdate reports an auth state change (auth/status_update).
+	UnstableAuthStatusUpdate(ctx context.Context, params acpsdk.UnstableAuthStatusUpdateNotification) error
 	// NotifyExtension sends an ACP extension-method notification ("_"-prefixed).
 	NotifyExtension(ctx context.Context, method string, params any) error
 }
@@ -60,6 +62,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			if err != nil {
 				return nil, toReqErr(err)
 			}
+			pa.notifyAuthStatus()
 			return resp, nil
 
 		case "initialize":
@@ -73,9 +76,9 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			if err != nil {
 				return nil, toReqErr(err)
 			}
-			// Augment with sessionCapabilities (not in SDK 0.10.7, present in TS SDK 0.14.1).
+			// Augment with sessionCapabilities and fir's _meta extensions.
 			// Marshal to map and inject manually so clients like Zed know we support
-			// session/list, session/load, and session/resume.
+			// session/list, session/load, session/resume, close and delete.
 			rawResp, err := json.Marshal(resp)
 			if err != nil {
 				return resp, nil // fall back to plain struct (no session capabilities)
@@ -89,6 +92,9 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 				caps["sessionCapabilities"] = map[string]any{
 					"list":   map[string]any{},
 					"resume": map[string]any{},
+					"close":  map[string]any{},
+					// Soft delete: the transcript is renamed, not removed.
+					"delete": map[string]any{},
 					// session/fork (RFD session-fork). fir extension: _meta.at
 					// forks at an explicit entry id instead of the leaf.
 					"fork": map[string]any{"_meta": map[string]any{"at": true}},
@@ -122,6 +128,19 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			}
 			firlog.Info("acp dispatch: initialize done", "total_ms", time.Since(methodStart).Milliseconds())
 			return respMap, nil
+
+		case acpsdk.AgentMethodAuthStatus:
+			var p acpsdk.UnstableAuthStatusRequest
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+				}
+			}
+			resp, err := pa.UnstableAuthStatus(ctx, p)
+			if err != nil {
+				return nil, toReqErr(err)
+			}
+			return resp, nil
 
 		case "session/cancel":
 			var p acpsdk.CancelNotification
@@ -254,6 +273,28 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 				return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
 			}
 			resp, err := pa.ReleaseSession(ctx, p)
+			if err != nil {
+				return nil, toReqErr(err)
+			}
+			return resp, nil
+
+		case "session/close":
+			var p acpsdk.CloseSessionRequest
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+			}
+			resp, err := pa.CloseSession(ctx, p)
+			if err != nil {
+				return nil, toReqErr(err)
+			}
+			return resp, nil
+
+		case "session/delete":
+			var p acpsdk.DeleteSessionRequest
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+			}
+			resp, err := pa.DeleteSession(ctx, p)
 			if err != nil {
 				return nil, toReqErr(err)
 			}
@@ -427,12 +468,16 @@ func (r *rawConn) RequestPermission(ctx context.Context, params acpsdk.RequestPe
 	return acpsdk.SendRequest[acpsdk.RequestPermissionResponse](r.conn, ctx, acpsdk.ClientMethodSessionRequestPermission, params)
 }
 
-func (r *rawConn) UnstableCreateElicitation(ctx context.Context, params acpsdk.UnstableCreateElicitationRequest) (acpsdk.UnstableCreateElicitationResponse, error) {
-	return acpsdk.SendRequest[acpsdk.UnstableCreateElicitationResponse](r.conn, ctx, acpsdk.ClientMethodElicitationCreate, params)
+func (r *rawConn) CreateElicitation(ctx context.Context, params acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
+	return acpsdk.SendRequest[acpsdk.CreateElicitationResponse](r.conn, ctx, acpsdk.ClientMethodElicitationCreate, params)
 }
 
 func (r *rawConn) WriteTextFile(ctx context.Context, params acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error) {
 	return acpsdk.SendRequest[acpsdk.WriteTextFileResponse](r.conn, ctx, acpsdk.ClientMethodFsWriteTextFile, params)
+}
+
+func (r *rawConn) UnstableAuthStatusUpdate(ctx context.Context, params acpsdk.UnstableAuthStatusUpdateNotification) error {
+	return r.conn.SendNotification(ctx, acpsdk.ClientMethodAuthStatusUpdate, params)
 }
 
 // NotifyExtension sends an ACP extension-method notification. Method names

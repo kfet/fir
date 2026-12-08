@@ -18,7 +18,7 @@ func TestMCPElicitation_NoClientSupport(t *testing.T) {
 
 func TestMCPElicitation_FormForwarded(t *testing.T) {
 	conn := newMockConn()
-	conn.elicitResponse = &acpsdk.UnstableCreateElicitationResponse{Accept: &acpsdk.UnstableCreateElicitationAccept{Action: "accept", Content: map[string]any{"name": "Ann"}}}
+	conn.elicitResponse = &acpsdk.CreateElicitationResponse{Accept: &acpsdk.CreateElicitationAccept{Action: "accept", Content: map[string]acpsdk.ElicitationContentValue{"name": acpsdk.NewElicitationContentValueString("Ann")}}}
 	fn, modes := mcpElicitation(conn, "s1", &acpsdk.ElicitationCapabilities{})
 	require.NotNil(t, fn)
 	assert.True(t, modes.Form)
@@ -34,7 +34,9 @@ func TestMCPElicitation_FormForwarded(t *testing.T) {
 	f := conn.elicitations[0].Form
 	require.NotNil(t, f)
 	assert.Equal(t, "Name?", f.Message)
-	assert.Equal(t, "s1", f.Meta["sessionId"])
+	assert.Equal(t, "s1", fromMeta(f.Meta)["sessionId"])
+	require.NotNil(t, f.Session)
+	assert.Equal(t, acpsdk.SessionId("s1"), f.Session.SessionId)
 	assert.Contains(t, f.RequestedSchema.Properties, "name")
 
 	// URL mode was not declared by the client: declined without asking.
@@ -46,7 +48,7 @@ func TestMCPElicitation_FormForwarded(t *testing.T) {
 
 func TestMCPElicitation_URLAndCancel(t *testing.T) {
 	conn := newMockConn()
-	conn.elicitResponse = &acpsdk.UnstableCreateElicitationResponse{Cancel: &acpsdk.UnstableCreateElicitationCancel{Action: "cancel"}}
+	conn.elicitResponse = &acpsdk.CreateElicitationResponse{Cancel: &acpsdk.CreateElicitationCancel{Action: "cancel"}}
 	fn, modes := mcpElicitation(conn, "s1", &acpsdk.ElicitationCapabilities{Url: &acpsdk.ElicitationUrlCapabilities{}})
 	assert.True(t, modes.URL)
 	assert.False(t, modes.Form)

@@ -179,11 +179,11 @@ func normalizeToolResult(result any) any {
 }
 
 func withStartMeta(meta map[string]any) acpsdk.ToolCallStartOpt {
-	return func(tc *acpsdk.SessionUpdateToolCall) { tc.Meta = meta }
+	return func(tc *acpsdk.SessionUpdateToolCall) { tc.Meta = toMeta(meta) }
 }
 
 func withUpdateMeta(meta map[string]any) acpsdk.ToolCallUpdateOpt {
-	return func(tu *acpsdk.SessionToolCallUpdate) { tu.Meta = meta }
+	return func(tu *acpsdk.SessionToolCallUpdate) { tu.Meta = acpsdk.PatchSet(toMeta(meta)) }
 }
 
 type mcpReadResourceRequest struct {

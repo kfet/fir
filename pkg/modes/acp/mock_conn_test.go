@@ -14,7 +14,7 @@ type mockConn struct {
 	// terminals tracks created terminals
 	nextTerminalID string
 	terminalOutput string
-	terminalExit   *int
+	terminalExit   *int64
 	// waitError, if non-nil, is returned by WaitForTerminalExit.
 	waitError error
 	// notices records extension-method notifications sent via NotifyExtension.
@@ -25,8 +25,8 @@ type mockConn struct {
 	// selects permissionOption, or is cancelled when it is empty.
 	permissions      []acpsdk.RequestPermissionRequest
 	permissionOption acpsdk.PermissionOptionId
-	elicitations     []acpsdk.UnstableCreateElicitationRequest
-	elicitResponse   *acpsdk.UnstableCreateElicitationResponse
+	elicitations     []acpsdk.CreateElicitationRequest
+	elicitResponse   *acpsdk.CreateElicitationResponse
 }
 
 // mockNotice is one recorded extension notification.
@@ -46,6 +46,13 @@ func (m *mockConn) noticesOf(method string) []mockNotice {
 		}
 	}
 	return out
+}
+
+func (m *mockConn) UnstableAuthStatusUpdate(_ context.Context, p acpsdk.UnstableAuthStatusUpdateNotification) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.notices = append(m.notices, mockNotice{method: acpsdk.ClientMethodAuthStatusUpdate, params: p})
+	return nil
 }
 
 func (m *mockConn) NotifyExtension(_ context.Context, method string, params any) error {
@@ -69,7 +76,7 @@ func (m *mockConn) SessionUpdate(_ context.Context, params acpsdk.SessionNotific
 }
 
 func (m *mockConn) CreateTerminal(_ context.Context, _ acpsdk.CreateTerminalRequest) (acpsdk.CreateTerminalResponse, error) {
-	return acpsdk.CreateTerminalResponse{TerminalId: m.nextTerminalID}, nil
+	return acpsdk.CreateTerminalResponse{TerminalId: acpsdk.TerminalId(m.nextTerminalID)}, nil
 }
 
 func (m *mockConn) KillTerminal(_ context.Context, _ acpsdk.KillTerminalRequest) (acpsdk.KillTerminalResponse, error) {
@@ -103,14 +110,14 @@ func (m *mockConn) ReadTextFile(_ context.Context, params acpsdk.ReadTextFileReq
 	return acpsdk.ReadTextFileResponse{Content: ""}, nil
 }
 
-func (m *mockConn) UnstableCreateElicitation(_ context.Context, params acpsdk.UnstableCreateElicitationRequest) (acpsdk.UnstableCreateElicitationResponse, error) {
+func (m *mockConn) CreateElicitation(_ context.Context, params acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.elicitations = append(m.elicitations, params)
 	if m.elicitResponse != nil {
 		return *m.elicitResponse, nil
 	}
-	return acpsdk.UnstableCreateElicitationResponse{Decline: &acpsdk.UnstableCreateElicitationDecline{Action: "decline"}}, nil
+	return acpsdk.CreateElicitationResponse{Decline: &acpsdk.CreateElicitationDecline{Action: "decline"}}, nil
 }
 
 func (m *mockConn) RequestPermission(_ context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {

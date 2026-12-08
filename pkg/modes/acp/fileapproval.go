@@ -34,7 +34,7 @@ func mcpFileApproval(conn acpConn, sessionID string) mcp.FileApprovalFn {
 		}
 		resp, err := conn.RequestPermission(ctx, acpsdk.RequestPermissionRequest{
 			SessionId: acpsdk.SessionId(sessionID),
-			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: acpsdk.ToolCallId(id), Title: &title, Locations: locs},
+			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: acpsdk.ToolCallId(id), Title: acpsdk.PatchSet(title), Locations: acpsdk.PatchSet(locs)},
 			Options: []acpsdk.PermissionOption{
 				{OptionId: fileApprovalAllow, Name: "Send", Kind: acpsdk.PermissionOptionKindAllowOnce},
 				{OptionId: fileApprovalReject, Name: "Don't send", Kind: acpsdk.PermissionOptionKindRejectOnce},

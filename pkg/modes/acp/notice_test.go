@@ -141,11 +141,11 @@ func TestDrainMCPEvents_Silent(t *testing.T) {
 // lets a client know it may receive notice notifications.
 func TestInitialize_AdvertisesNoticeCapability(t *testing.T) {
 	caps := acpsdk.AgentCapabilities{
-		Meta: map[string]any{
+		Meta: toMeta(map[string]any{
 			"dev.acp-kit": map[string]any{
 				"notice": map[string]any{"method": NoticeMethod, "version": 1},
 			},
-		},
+		}),
 	}
 	raw, err := json.Marshal(caps)
 	if err != nil {

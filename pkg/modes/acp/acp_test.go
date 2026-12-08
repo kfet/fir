@@ -1895,20 +1895,25 @@ func TestHandleSlashCommand_Logout_All(t *testing.T) {
 func TestHandleSlashCommand_Logout_SpecificProvider(t *testing.T) {
 	mc := newMockConn()
 	pa := &firAgent{conn: mc, sessions: make(map[string]*firSession)}
-	as := auth.NewInMemoryAuthStorage(auth.AuthStorageData{"anthropic": {Type: auth.CredentialTypeAPIKey, Key: "test-key"}})
+	// Register the provider here: the display name comes from the global
+	// OAuth registry, which other tests may or may not have populated.
+	prov := &scriptedOAuthProvider{id: "logout-prov"}
+	ai.RegisterOAuthProvider(prov)
+	t.Cleanup(func() { ai.UnregisterOAuthProvider(prov.ID()) })
+	as := auth.NewInMemoryAuthStorage(auth.AuthStorageData{prov.ID(): {Type: auth.CredentialTypeAPIKey, Key: "test-key"}})
 	mr := models.NewModelRegistry(as, "")
 	entry := &firSession{
 		termState:     newTerminalState(),
 		modelRegistry: mr,
 	}
 
-	found := pa.handleSlashCommand("s1", entry, "logout", "anthropic")
+	found := pa.handleSlashCommand("s1", entry, "logout", prov.ID())
 	if !found {
 		t.Error("expected handleSlashCommand to return true for logout")
 	}
 	msg := getLastAgentMessage(mc.getUpdates())
-	if !strings.Contains(msg, "Logged out from Anthropic") {
-		t.Errorf("expected 'Logged out from Anthropic' message, got: %q", msg)
+	if want := "Logged out from " + prov.Name(); !strings.Contains(msg, want) {
+		t.Errorf("expected %q message, got: %q", want, msg)
 	}
 }
 

@@ -41,7 +41,7 @@ func (pa *firAgent) steerSession(_ context.Context, p SteerSessionRequest) (Stee
 			return SteerSessionResponse{}, &acpsdk.RequestError{
 				Code:    NoActiveTurnError,
 				Message: "No active turn",
-				Data:    map[string]any{"sessionId": string(p.SessionId)},
+				Data:    rawJSON(map[string]any{"sessionId": string(p.SessionId)}),
 			}
 		}
 		return SteerSessionResponse{}, err

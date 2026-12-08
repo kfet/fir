@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+- ACP `auth/status` (capability `agentCapabilities.auth.status`): reports `authenticated`/`unauthenticated` and the provider accounts with credentials (source only, never the key); fir sends `auth/status_update` after `authenticate`.
+- ACP `session/delete` (capability `sessionCapabilities.delete`): soft delete, the transcript is renamed to `<name>.jsonl.deleted` and leaves `session/list`; sessions in read-only stores are refused.
+- ACP stable terminal auth: with `clientCapabilities.auth.terminal`, OAuth logins are advertised as `type: "terminal"` with `args: ["--login", <provider>]` (Zed's `_meta.terminal-auth` still works).
+- ACP session updates for clients that opt in: `notice` (`session.notices`) replaces the `_dev.acp-kit/notice` extension, `compaction_update` (`session.compaction`) for auto and `/compact` compaction with the kept summary, and `plan_update`/`plan_removed` (`plan`) with plan ID `fir`.
+- ACP `usage_update` at each turn end (context tokens, window, cost in USD when known), `messageId` on agent message and thought chunks (one per assistant message), and tool call `name` (fir's tool name).
+- acp-shepherd client opts in to plans, notices and compaction, sends `clientInfo`, calls `session/close` when the agent supports it, and renders the new update kinds.
+
+### Fixed
+- ACP `session/close` returned method-not-found: it is now routed and advertised (`sessionCapabilities.close`).
+- ACP `$/cancel_request` on a `session/prompt` now aborts the running turn.
+
+### Changed
+- `github.com/coder/acp-go-sdk` 0.13.5 → 0.20.0 (ACP schema 1.32.0). Elicitation requests carry the stable session scope (`sessionId`); `_meta.sessionId` is kept for older clients.
+
 ## [1.82.0] - 2026-12-06
 
 ### Added

@@ -35,6 +35,9 @@ import (
 func (pa *firAgent) Initialize(_ context.Context, params acpsdk.InitializeRequest) (acpsdk.InitializeResponse, error) {
 	initStart := time.Now()
 	firlog.Info("acp initialize: start")
+	if ci := params.ClientInfo; ci != nil {
+		firlog.Info("acp initialize: client", "name", ci.Name, "version", ci.Version)
+	}
 
 	pa.mu.Lock()
 	pa.clientCaps = params.ClientCapabilities
@@ -98,6 +101,9 @@ func (pa *firAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 
 	t0 = time.Now()
 	authMethods := buildAuthMethods(authStorage, modelRegistry, params.ClientCapabilities)
+	pa.mu.Lock()
+	pa.authProviders = collectProviders(modelRegistry)
+	pa.mu.Unlock()
 	firlog.Info("acp initialize: auth methods built", "elapsed_ms", time.Since(t0).Milliseconds())
 
 	pa.mu.Lock()
@@ -113,14 +119,16 @@ func (pa *firAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 			// Advertise the acp-kit notice extension so clients can route
 			// out-of-band operational notices to a status area instead of
 			// the transcript. Clients that do not know the key ignore it.
-			Meta: map[string]any{
+			Meta: toMeta(map[string]any{
 				"dev.acp-kit": map[string]any{
 					"notice": map[string]any{
 						"method":  NoticeMethod,
 						"version": 1,
 					},
 				},
-			},
+			}),
+			// auth/status, with auth/status_update after authenticate.
+			Auth: acpsdk.AgentAuthCapabilities{Status: &acpsdk.AuthStatusCapabilities{}},
 			PromptCapabilities: acpsdk.PromptCapabilities{
 				Image:           true,
 				EmbeddedContext: true,
@@ -146,7 +154,7 @@ func (pa *firAgent) NewSession(ctx context.Context, params acpsdk.NewSessionRequ
 	if _, _, err := pa.openSession(ctx, sessionID, &clientSetup{
 		cwd:        params.Cwd,
 		mcpServers: params.McpServers,
-		meta:       params.Meta,
+		meta:       fromMeta(params.Meta),
 	}); err != nil {
 		return acpsdk.NewSessionResponse{}, err
 	}
@@ -226,7 +234,12 @@ func (pa *firAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 	if len(images) > 0 {
 		opts = &session.PromptOptions{Images: images}
 	}
-	if err := entry.session.Prompt(text, opts); err != nil {
+	// Abort the turn when the request context ends: $/cancel_request for
+	// this session/prompt, a session/cancel, or the connection closing.
+	stopAbort := context.AfterFunc(ctx, entry.session.Abort)
+	err := entry.session.Prompt(text, opts)
+	stopAbort()
+	if err != nil {
 		errMsg := err.Error()
 		// Surface auth errors as AUTH_REQUIRED so the client shows the login UI.
 		if strings.Contains(errMsg, "no model selected") ||
@@ -250,6 +263,8 @@ func (pa *firAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 	// A non-retryable provider rejection (401/402/403) is a turn failure,
 	// not answer text: return it as a prompt error so ACP clients take
 	// their error path.
+	pa.sendUsage(string(params.SessionId), entry)
+
 	if rej := entry.lastProviderRejection(); rej != "" {
 		entry.plan.clear()
 		return acpsdk.PromptResponse{}, providerRejectionError(rej)
@@ -271,7 +286,7 @@ func (s *firSession) promptResponse() acpsdk.PromptResponse {
 		return resp
 	}
 	if leaf := s.session.SessionStore.LeafIDIfForkable(); leaf != "" {
-		resp.Meta = map[string]any{"leafId": leaf}
+		resp.Meta = toMeta(map[string]any{"leafId": leaf})
 	}
 	return resp
 }
@@ -893,7 +908,25 @@ func (pa *firAgent) handleEvent(sessionID string, entry *firSession, event sessi
 	case "plan_update":
 		entry.plan.update(event.PlanEntries)
 		return
+	case "auto_compaction_start":
+		id := newCompactionID()
+		entry.compactionID.Store(id)
+		pa.sendCompactionUpdate(sessionID, id, acpsdk.CompactionStatusInProgress, "", "")
+		return
 	case "auto_compaction_end":
+		id, _ := entry.compactionID.Load().(string)
+		if id != "" {
+			entry.compactionID.Store("")
+			status, summary := acpsdk.CompactionStatusCompleted, ""
+			if event.ErrorMessage != "" {
+				status = acpsdk.CompactionStatusFailed
+			} else if event.CompactionResult != nil {
+				summary = event.CompactionResult.Summary
+			}
+			if pa.sendCompactionUpdate(sessionID, id, status, summary, event.ErrorMessage) {
+				return
+			}
+		}
 		if event.ErrorMessage != "" {
 			// Auto-compaction runs mid-turn, so this must go out of band —
 			// as agent message text it could land inside the model's reply.
@@ -916,9 +949,16 @@ func (pa *firAgent) handleEvent(sessionID string, entry *firSession, event sessi
 		msg := ev.AssistantMessageEvent
 		switch msg.Type {
 		case "text_delta":
-			_ = pa.conn.SessionUpdate(context.Background(), entry.notification(acpsdk.SessionId(sessionID), acpsdk.UpdateAgentMessageText(msg.Delta)))
+			_ = pa.conn.SessionUpdate(context.Background(), entry.notification(acpsdk.SessionId(sessionID), entry.withMessageID(acpsdk.UpdateAgentMessageText(msg.Delta))))
 		case "thinking_delta":
-			_ = pa.conn.SessionUpdate(context.Background(), entry.notification(acpsdk.SessionId(sessionID), acpsdk.UpdateAgentThoughtText(msg.Delta)))
+			_ = pa.conn.SessionUpdate(context.Background(), entry.notification(acpsdk.SessionId(sessionID), entry.withMessageID(acpsdk.UpdateAgentThoughtText(msg.Delta))))
+		}
+
+	case agent.EventMessageStart:
+		// One messageId per assistant message, shared by its text and
+		// thought chunks, so clients can group chunks into messages.
+		if ev.Message != nil && ev.Message.AsAssistant() != nil {
+			entry.messageID.Store(uuid.NewString())
 		}
 
 	case agent.EventToolExecutionStart:
@@ -930,6 +970,8 @@ func (pa *firAgent) handleEvent(sessionID string, entry *firSession, event sessi
 		var startOpts []acpsdk.ToolCallStartOpt
 		startOpts = append(startOpts,
 			acpsdk.WithStartKind(MapToolKindForCall(ev.ToolName, argsMap, ev.DisplayHint)),
+			// Programmatic tool name, separate from the human title.
+			acpsdk.WithStartName(ev.ToolName),
 			acpsdk.WithStartStatus("in_progress"),
 			acpsdk.WithStartRawInput(argsMap),
 		)
@@ -1036,6 +1078,9 @@ func (pa *firAgent) handleEvent(sessionID string, entry *firSession, event sessi
 		entry.clearPendingToolState()
 
 	case agent.EventMessageEnd:
+		if ev.Message != nil && ev.Message.AsAssistant() != nil {
+			entry.messageID.Store("")
+		}
 		// Surface inference errors (e.g. Bedrock API failures) to the ACP client.
 		// errorAssistantMessage() produces a message with empty Content and a non-empty
 		// ErrorMessage; without this handler those errors are silently dropped.
@@ -1208,7 +1253,7 @@ func (pa *firAgent) ListSessions(ctx context.Context, params acpsdk.ListSessions
 			SessionId: acpsdk.SessionId(s.SessionId),
 			Cwd:       s.Cwd,
 			Title:     s.Title,
-			Meta:      s.Meta,
+			Meta:      toMeta(s.Meta),
 		}
 		if s.UpdatedAt != "" {
 			updated := s.UpdatedAt
@@ -1229,7 +1274,7 @@ func (pa *firAgent) ListSessions(ctx context.Context, params acpsdk.ListSessions
 // designed properly, report it as unsupported rather than doing something
 // destructive and surprising. Use `fir auth logout` instead.
 func (pa *firAgent) Logout(_ context.Context, _ acpsdk.LogoutRequest) (acpsdk.LogoutResponse, error) {
-	return acpsdk.LogoutResponse{}, acpsdk.NewMethodNotFound("authenticate/logout")
+	return acpsdk.LogoutResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodLogout)
 }
 
 // ResumeSession satisfies acpsdk.Agent, whose session/resume became part of
@@ -1238,12 +1283,12 @@ func (pa *firAgent) Logout(_ context.Context, _ acpsdk.LogoutRequest) (acpsdk.Lo
 // in the spec response and is dropped on this path; clients that want it use
 // fir's own dispatch route, which still calls resumeSessionLocal.
 func (pa *firAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessionRequest) (acpsdk.ResumeSessionResponse, error) {
-	at, _ := params.Meta["at"].(string)
+	at, _ := fromMeta(params.Meta)["at"].(string)
 	resp, err := pa.resumeSessionLocal(ctx, ResumeSessionRequest{
 		SessionId:  string(params.SessionId),
 		Cwd:        params.Cwd,
 		McpServers: params.McpServers,
-		Meta:       params.Meta,
+		Meta:       fromMeta(params.Meta),
 		At:         at,
 	})
 	if err != nil {
@@ -1251,7 +1296,7 @@ func (pa *firAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessi
 	}
 	if resp.SessionId != "" {
 		// Forked child: the spec response has no sessionId, so name it in _meta.
-		return acpsdk.ResumeSessionResponse{Meta: map[string]any{"sessionId": resp.SessionId}}, nil
+		return acpsdk.ResumeSessionResponse{Meta: toMeta(map[string]any{"sessionId": resp.SessionId})}, nil
 	}
 	return acpsdk.ResumeSessionResponse{}, nil
 }

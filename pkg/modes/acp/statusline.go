@@ -77,7 +77,7 @@ func (s *firSession) statusLineMeta() map[string]any {
 // _meta extension populated from the session's observable cards store.
 func (s *firSession) notification(sid acpsdk.SessionId, update acpsdk.SessionUpdate) acpsdk.SessionNotification {
 	return acpsdk.SessionNotification{
-		Meta:      s.statusLineMeta(),
+		Meta:      toMeta(s.statusLineMeta()),
 		SessionId: sid,
 		Update:    update,
 	}

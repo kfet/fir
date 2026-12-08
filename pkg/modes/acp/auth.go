@@ -33,7 +33,7 @@ func buildAuthMethods(authStorage *auth.AuthStorage, modelRegistry *models.Model
 	var methods []ExtendedAuthMethod
 
 	// Check if client supports terminal-auth (like Zed does).
-	supportsTerminalAuth := clientCaps.Meta["terminal-auth"] == true
+	supportsTerminalAuth := fromMeta(clientCaps.Meta)["terminal-auth"] == true
 
 	// Collect unique provider IDs from all known models.
 	providers := collectProviders(modelRegistry)
@@ -72,8 +72,13 @@ func buildAuthMethods(authStorage *auth.AuthStorage, modelRegistry *models.Model
 			Description: fmt.Sprintf("Login with %s via OAuth", op.Name()),
 		}
 
-		if supportsTerminalAuth {
-			// Client supports terminal-auth: put command info in _meta
+		if clientCaps.Auth.Terminal {
+			// Stable terminal auth: the client reruns this agent program
+			// with these args in an interactive terminal, then reconnects.
+			m.Type = AuthMethodTypeTerminal
+			m.Args = []string{"--login", op.ID()}
+		} else if supportsTerminalAuth {
+			// Legacy terminal-auth (Zed): put command info in _meta
 			// so the client can spawn an interactive terminal.
 			m.Meta = map[string]any{
 				"terminal-auth": map[string]any{
@@ -146,10 +151,10 @@ func toSDKAuthMethods(methods []ExtendedAuthMethod) []acpsdk.AuthMethod {
 		// shape every current client reads.
 		result[i] = acpsdk.AuthMethod{
 			Agent: &acpsdk.AuthMethodAgent{
-				Id:          m.Id,
+				Id:          acpsdk.AuthMethodId(m.Id),
 				Name:        m.Name,
 				Description: &desc,
-				Meta:        buildAuthMeta(m),
+				Meta:        toMeta(buildAuthMeta(m)),
 			},
 		}
 	}

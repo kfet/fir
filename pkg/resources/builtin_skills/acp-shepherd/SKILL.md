@@ -154,6 +154,11 @@ fleet log-path worker-1
 Every `session/update` is appended to `<state_dir>/<agent>.jsonl`, so
 you have a perfect replayable record. No regex scraping.
 
+The client opts in to `plan`, `session.notices` and `session.compaction`,
+so the log also holds `plan_update`/`plan_removed`, `notice`,
+`compaction_update` and `usage_update` (context used/size, cost) entries.
+`fleet kill` sends `session/close` first when the agent advertises it.
+
 ## Agents on another host
 
 ACP needs a persistent stdio connection, so a fleet daemon here can only
