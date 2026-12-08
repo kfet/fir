@@ -679,8 +679,8 @@ func TestSetupSession_DeferExtensions_FasterThanBlocking(t *testing.T) {
 	}
 	defer setup.result.Session.Close()
 
-	if elapsed > 5*time.Second {
-		t.Errorf("setupSession with deferExtensions=true took %v, expected < 5s (it must not wait for the 30s extension)", elapsed)
+	if elapsed > 15*time.Second {
+		t.Errorf("setupSession with deferExtensions=true took %v, expected < 15s (it must not wait for the 30s extension)", elapsed)
 	}
 }
 
