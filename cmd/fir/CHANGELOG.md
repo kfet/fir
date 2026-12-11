@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.87.0] - 2026-12-11
+
 ### Added
 - **ACP `session/set_title`** (capability `sessionCapabilities.title`): a client can title any stored session, live or not; the response returns the stored title. A client-set title (like `/name` and `--session-name`) locks out later auto-generated names, every title change, auto-generated ones included, is sent as `session_info_update`, and so is the title of a session opened by `session/load`, `resume` or `fork`. The lock survives state restore. Extension `set_session_name` calls now count as generated names.
+
+### Changed
+- **Model catalog regenerated**: added `opencode-go/muse-ember-1.1-free`, `opencode/flint-v1.1-free`, `opencode/qwen3.8-omni-flash`; removed `github-copilot/claude-fable-5`, `github-copilot/gemini-3.8-flash`, `github-copilot/gemini-4-argon`, `github-copilot/grok-4.6`, `github-copilot/kimi-k3` and 3 Hugging Face Qwen/DeepSeek models +6 more (+11 on aggregators); 60 models with changed pricing/limits.
 
 ## [1.86.1] - 2026-12-08
 
