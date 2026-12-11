@@ -1,10 +1,32 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-11T02:01:02Z",
+  "generatedAt": "2026-12-11T20:58:07Z",
   "clientVersions": {
-    "claudeCode": "2.1.335"
+    "claudeCode": "2.1.341"
   },
   "providers": {
+    "azure-openai-responses": {
+      "models": [
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "azure-openai-responses",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
+        }
+      ]
+    },
     "huggingface": {
       "modelOverrides": {
         "MiniMaxAI/MiniMax-M3.1-Flash": {
@@ -137,6 +159,28 @@
         }
       }
     },
+    "openai": {
+      "models": [
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "openai-responses",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
+        }
+      ]
+    },
     "opencode": {
       "models": [
         {
@@ -173,6 +217,24 @@
           },
           "contextWindow": 1000000,
           "maxTokens": 131072
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "openai-responses",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
         }
       ]
     },
@@ -199,6 +261,44 @@
       ]
     },
     "openrouter": {
+      "models": [
+        {
+          "id": "openai/gpt-6.3-astra",
+          "name": "OpenAI: GPT-6.3 Astra",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.39999999999999997,
+            "cacheWrite": 10
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
+        },
+        {
+          "id": "openai/gpt-6.3-astra:batch",
+          "name": "OpenAI: GPT-6.3 Astra (batch)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.19999999999999998,
+            "cacheWrite": 5
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
+        }
+      ],
       "modelOverrides": {
         "deepseek/deepseek-v4-flash-0731": {
           "cost": {
@@ -534,6 +634,198 @@
           "maxTokens": 943718
         }
       }
+    },
+    "vercel-ai-gateway": {
+      "models": [
+        {
+          "id": "openai/gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "anthropic-messages",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.39999999999999997,
+            "cacheWrite": 10
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
+        },
+        {
+          "id": "openai/gpt-6.3-astra-fast",
+          "name": "GPT-6.3 Astra (Fast)",
+          "api": "anthropic-messages",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 16,
+            "output": 80,
+            "cacheRead": 0.7999999999999999,
+            "cacheWrite": 20
+          },
+          "contextWindow": 1050000,
+          "maxTokens": 128000
+        }
+      ]
+    }
+  },
+  "extensionProviders": {
+    "google-antigravity": {
+      "models": [
+        {
+          "id": "claude-opus-5-5-high",
+          "name": "Claude Opus 5.5 (High) (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1000000,
+          "maxTokens": 128000,
+          "sweScore": 96
+        },
+        {
+          "id": "claude-sonnet-5-5-high",
+          "name": "Claude Sonnet 5.5 (High) (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1000000,
+          "maxTokens": 128000,
+          "sweScore": 82
+        },
+        {
+          "id": "gemini-3.5-flash-lite",
+          "name": "Gemini 3.5 Flash Lite (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65535
+        },
+        {
+          "id": "gemini-3.8-flash-high",
+          "name": "Gemini 3.8 Flash (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        },
+        {
+          "id": "gemini-3.8-flash-tiered",
+          "name": "Gemini 3.8 Flash (Tiered) (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        },
+        {
+          "id": "gemini-4-argon-high",
+          "name": "Gemini 4 Argon (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "gemini-4-carbon-high",
+          "name": "Gemini 4 Carbon (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "gemini-4-hydrogen-xhigh",
+          "name": "Gemini 4 Hydrogen (Antigravity)",
+          "api": "google-antigravity",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        }
+      ]
     }
   }
 }
