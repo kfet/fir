@@ -62,6 +62,9 @@ type ConversationState struct {
 	Model    string `json:"model,omitempty"` // provider/id
 	Thinking string `json:"thinking,omitempty"`
 	Name     string `json:"name,omitempty"`
+	// NameLocked marks Name as user- or client-chosen: generated names do
+	// not replace it.
+	NameLocked bool `json:"nameLocked,omitempty"`
 }
 
 // LoadState reads the saved state for a transcript.
@@ -193,7 +196,11 @@ func (s *AgentSession) restoreState(keepRuntime bool, override func(*SessionStat
 		s.SessionStore.AppendThinkingLevelChange(conv.Thinking)
 	}
 	if conv.Name != "" && s.SessionStore.GetSessionName() == "" {
-		s.SessionStore.AppendSessionInfo(conv.Name)
+		if conv.NameLocked {
+			s.SessionStore.AppendUserSessionInfo(conv.Name)
+		} else {
+			s.SessionStore.AppendSessionInfo(conv.Name)
+		}
 	}
 	if !ok || pinModel || pinThinking {
 		s.syncConversation()
@@ -213,6 +220,7 @@ func (s *AgentSession) restoreState(keepRuntime bool, override func(*SessionStat
 func (s *AgentSession) syncConversation() {
 	st := s.Agent.State()
 	name := s.SessionStore.GetSessionName()
+	locked := s.SessionStore.IsSessionNameLocked()
 	s.updateStateNoSave(func(ss *SessionState) {
 		if st.Model != nil {
 			ss.Conversation.Model = st.Model.Provider + "/" + st.Model.ID
@@ -222,6 +230,7 @@ func (s *AgentSession) syncConversation() {
 		}
 		if name != "" {
 			ss.Conversation.Name = name
+			ss.Conversation.NameLocked = locked
 		}
 	})
 }

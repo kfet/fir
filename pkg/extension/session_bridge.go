@@ -165,8 +165,10 @@ func (b *SessionBridge) SendUserMessage(content string, opts *SendUserMessageOpt
 	}
 }
 
+// SetSessionName applies an extension-provided name as a generated name:
+// it never replaces a name the user or an ACP client chose.
 func (b *SessionBridge) SetSessionName(name string) {
-	b.session.SetSessionName(name)
+	b.session.SetGeneratedSessionName(name)
 }
 
 // PendingSteers returns the number of queued, undelivered steering messages.

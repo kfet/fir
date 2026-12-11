@@ -1564,10 +1564,31 @@ func (s *AgentSession) wrapTool(t agent.AgentTool) agent.AgentTool {
 	return t
 }
 
-// SetSessionName sets the display name for the current session.
+// SetSessionName sets a user- or client-chosen display name for the
+// current session. The name is locked: later generated names (see
+// SetGeneratedSessionName) do not replace it.
 func (s *AgentSession) SetSessionName(name string) {
-	s.SessionStore.AppendSessionInfo(name)
-	s.UpdateSessionState(func(st *SessionState) { st.Conversation.Name = name })
+	s.SessionStore.AppendUserSessionInfo(name)
+	s.publishSessionName(name)
+}
+
+// SetGeneratedSessionName sets an auto-generated display name (e.g. from
+// the auto_namer extension). It is ignored once the session has a locked,
+// user- or client-chosen name. It reports whether the name was applied.
+func (s *AgentSession) SetGeneratedSessionName(name string) bool {
+	if _, ok := s.SessionStore.AppendGeneratedSessionInfo(name); !ok {
+		return false
+	}
+	s.publishSessionName(name)
+	return true
+}
+
+func (s *AgentSession) publishSessionName(name string) {
+	locked := s.SessionStore.IsSessionNameLocked()
+	s.UpdateSessionState(func(st *SessionState) {
+		st.Conversation.Name = name
+		st.Conversation.NameLocked = locked
+	})
 	s.emit(AgentSessionEvent{
 		Type:        "session_named",
 		SessionName: name,
@@ -1626,6 +1647,7 @@ const HandoffEntryType = "handoff"
 // handoff, not a failure.
 func (s *AgentSession) HandoffNewSession() (bool, error) {
 	name := s.GetSessionName()
+	locked := s.SessionStore.IsSessionNameLocked()
 	oldFile := s.SessionStore.GetSessionFile()
 	newID := uuid.New().String()
 	// An empty transcript (turn 0, or a chained handoff) gets no entry:
@@ -1636,7 +1658,11 @@ func (s *AgentSession) HandoffNewSession() (bool, error) {
 	}
 	ok, err := s.newSession(&store.NewSessionOptions{ID: newID, ParentSession: oldFile})
 	if err == nil && name != "" {
-		s.SetSessionName(name)
+		if locked {
+			s.SetSessionName(name)
+		} else {
+			s.SetGeneratedSessionName(name)
+		}
 	}
 	return ok, err
 }

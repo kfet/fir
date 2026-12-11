@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **ACP `session/set_title`** (capability `sessionCapabilities.title`): a client can title any stored session, live or not; the response returns the stored title. A client-set title (like `/name` and `--session-name`) locks out later auto-generated names, every title change, auto-generated ones included, is sent as `session_info_update`, and so is the title of a session opened by `session/load`, `resume` or `fork`. The lock survives state restore. Extension `set_session_name` calls now count as generated names.
+
 ## [1.86.1] - 2026-12-08
 
 ### Fixed

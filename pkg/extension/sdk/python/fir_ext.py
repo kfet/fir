@@ -2898,7 +2898,11 @@ class Context:
         self._call("clear_observable", {"key": key})
 
     def set_session_name(self, name: str) -> None:
-        """Set the display name for the session."""
+        """Set the display name for the session.
+
+        The name counts as generated: fir ignores it once the user or an
+        ACP client has chosen a name.
+        """
         self._call("set_session_name", {"name": name})
 
     def set_session_data(self, key: str, value: str) -> None:

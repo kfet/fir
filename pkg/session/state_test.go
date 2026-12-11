@@ -267,3 +267,25 @@ func TestMergeMCPKeepsConfiguredFiles(t *testing.T) {
 		t.Fatal("overlay Files overridden")
 	}
 }
+
+// A locked (user- or client-chosen) name keeps its lock when the saved
+// state carries it into a transcript that has no name yet.
+func TestSessionState_RestoresNameLock(t *testing.T) {
+	cwd, agentDir := t.TempDir(), t.TempDir()
+	for _, locked := range []bool{true, false} {
+		s := openForTest(t, cwd, agentDir, "", func(st *SessionState) {
+			st.Conversation.Name = "chosen"
+			st.Conversation.NameLocked = locked
+		})
+		if got := s.GetSessionName(); got != "chosen" {
+			t.Fatalf("name = %q", got)
+		}
+		applied := s.SetGeneratedSessionName("auto")
+		if applied == locked {
+			t.Errorf("locked=%v: generated name applied=%v", locked, applied)
+		}
+		if got := s.SessionState().Conversation.NameLocked; got != locked {
+			t.Errorf("state NameLocked = %v, want %v", got, locked)
+		}
+	}
+}

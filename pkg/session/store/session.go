@@ -101,6 +101,10 @@ type SessionEntry struct {
 
 	// session_info
 	Name string `json:"name,omitempty"`
+	// Locked marks a name the user or client chose (as opposed to an
+	// auto-generated one). Once a session has a locked name, generated
+	// names no longer replace it.
+	Locked bool `json:"locked,omitempty"`
 
 	// command — records a slash command or bash invocation for audit/metering.
 	// These entries are never included in the LLM context (see BuildSessionContextFromEntries).
@@ -340,6 +344,13 @@ func (ss *SessionStore) setSessionFile(filePath string) bool {
 		}
 	}
 
+	ss.loadFile(absPath)
+	return forked
+}
+
+// loadFile reads the transcript at absPath into ss. The caller holds ss.mu
+// and whatever lock it wants on the file.
+func (ss *SessionStore) loadFile(absPath string) {
 	ss.sessionFile = absPath
 	firlog.Debug("loading session file", "path", absPath)
 
@@ -360,7 +371,7 @@ func (ss *SessionStore) setSessionFile(filePath string) bool {
 			ss.rewriteFile()
 			ss.flushed = true
 			ss.observables = NewObservableStore(CardsPath(absPath))
-			return forked
+			return
 		}
 
 		ss.header = header
@@ -381,7 +392,6 @@ func (ss *SessionStore) setSessionFile(filePath string) bool {
 	// session sees last-known state before any producer re-Puts — the
 	// /reexec story.
 	ss.observables = NewObservableStore(CardsPath(ss.sessionFile))
-	return forked
 }
 
 // forkOutOfReadOnly copies the read-only transcript at src into a writable
@@ -997,13 +1007,54 @@ func (ss *SessionStore) AppendCustomEntry(customType string, data json.RawMessag
 func (ss *SessionStore) AppendSessionInfo(name string) string {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
+	return ss.appendSessionInfoLocked(name, false)
+}
 
+// AppendUserSessionInfo records a name chosen by the user or a client. It
+// locks the name: later AppendGeneratedSessionInfo calls are ignored.
+func (ss *SessionStore) AppendUserSessionInfo(name string) string {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	return ss.appendSessionInfoLocked(name, true)
+}
+
+// AppendGeneratedSessionInfo records an auto-generated name unless the
+// session already has a locked (user- or client-chosen) name. The check and
+// the append are atomic. It reports whether the name was recorded.
+func (ss *SessionStore) AppendGeneratedSessionInfo(name string) (string, bool) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if ss.nameLockedLocked() {
+		return "", false
+	}
+	return ss.appendSessionInfoLocked(name, false), true
+}
+
+// IsSessionNameLocked reports whether the session name was chosen by the
+// user or a client.
+func (ss *SessionStore) IsSessionNameLocked() bool {
+	ss.mu.RLock()
+	defer ss.mu.RUnlock()
+	return ss.nameLockedLocked()
+}
+
+func (ss *SessionStore) nameLockedLocked() bool {
+	for _, e := range ss.entries {
+		if e.Type == "session_info" && e.Locked {
+			return true
+		}
+	}
+	return false
+}
+
+func (ss *SessionStore) appendSessionInfoLocked(name string, locked bool) string {
 	entry := &SessionEntry{
 		Type:      "session_info",
 		ID:        ss.generateID(),
 		ParentID:  ss.leafID,
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 		Name:      strings.TrimSpace(name),
+		Locked:    locked,
 	}
 	return ss.appendEntry(entry)
 }

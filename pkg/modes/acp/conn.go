@@ -100,6 +100,8 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 					"fork": map[string]any{"_meta": map[string]any{"at": true}},
 					// Client-provided system prompt (mode append only).
 					"systemPrompt": systemPromptCapability(),
+					// session/set_title (ACP v1 session titles).
+					"title": map[string]any{},
 				}
 				// fir extension: session/prompt responses carry _meta.leafId,
 				// the turn's leaf entry, accepted as session/fork _meta.at.
@@ -211,6 +213,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 				runtime.Gosched()
 				time.Sleep(5 * time.Millisecond)
 				pa.sendAvailableCommands(string(resp.SessionId))
+				pa.sendCurrentTitle(string(resp.SessionId))
 			}()
 			firlog.Info("acp dispatch: session/new done", "total_ms", time.Since(methodStart).Milliseconds())
 			return respMap, nil
@@ -289,6 +292,17 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			}
 			return resp, nil
 
+		case "session/set_title":
+			var p acpsdk.UnstableSetSessionTitleRequest
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+			}
+			resp, err := pa.SetSessionTitle(ctx, p)
+			if err != nil {
+				return nil, toReqErr(err)
+			}
+			return resp, nil
+
 		case "session/delete":
 			var p acpsdk.DeleteSessionRequest
 			if err := json.Unmarshal(params, &p); err != nil {
@@ -345,6 +359,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 				runtime.Gosched()
 				time.Sleep(5 * time.Millisecond)
 				pa.sendAvailableCommands(childID)
+				pa.sendCurrentTitle(childID)
 			}()
 			firlog.Info("acp dispatch: session/fork done", "total_ms", time.Since(methodStart).Milliseconds(), "child", childID)
 			return respMap, nil
@@ -402,6 +417,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 				runtime.Gosched()
 				time.Sleep(5 * time.Millisecond)
 				pa.sendAvailableCommands(sid)
+				pa.sendCurrentTitle(sid)
 				if replayHistory && ok {
 					pa.replaySessionHistory(sid, entry)
 				}

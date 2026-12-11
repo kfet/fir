@@ -505,7 +505,9 @@ Response: `{"ok": true}`
 
 #### `set_session_name`
 
-Set the session's display name.
+Set the session's display name. Extension names count as generated: they
+are ignored once the user (`/name`, `--session-name`) or an ACP client
+(`session/set_title`) has chosen a name. The call still returns `ok`.
 
 ```json
 {"jsonrpc":"2.0","id":1005,"method":"set_session_name","params":{"name":"my-session"}}
