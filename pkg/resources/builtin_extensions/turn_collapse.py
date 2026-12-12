@@ -15,8 +15,9 @@ This extension gives the model one tool, ``collapse(back, digest)``:
 
 * ``back=0`` keeps the current user message and replaces everything the
   model did after it (this turn so far) with ``digest``.
-* ``back=k`` (k >= 1) replaces the last ``k`` user turns, the current one
-  included, with ``digest``.
+* ``back=k`` (k >= 1) also replaces the ``k`` finished user turns before
+  the current one. The current user message is appended verbatim to the
+  summary, so an unanswered request is never lost.
 
 The model writes the digest itself and may quote spans verbatim. Not
 calling the tool keeps everything. Under the hood it is
@@ -60,12 +61,11 @@ SYS_EXT_PREFIX = "[SYS_EXT]"
 CALL_ARGS_MAX = 300
 
 TOOL_DESCRIPTION = """Replace turns you no longer need verbatim with a digest you write, to keep \
-context small. back=0: keep the current user message, replace everything you did \
-since it with the digest. back=k (k>=1): replace the last k user turns, this one \
-included, with the digest. The digest is all you will see of them: keep facts, \
-decisions, file paths, open questions; quote exact spans you still need. The full \
-history stays in the session; nothing is deleted. Skip the call when the detail \
-is still useful."""
+context small. back=0: replace your work since the current user message. back=k \
+(k>=1): also folds the k finished turns before it. The current user message \
+always stays. The digest is all you will see of the rest: keep facts, decisions, \
+file paths, open questions; quote exact spans you still need. Skip the call when \
+the detail is still useful."""
 
 
 class CollapseError(Exception):
@@ -168,18 +168,24 @@ def tool_calls(entries: list[dict[str, Any]]) -> list[dict[str, str]]:
     return out
 
 
-def plan(path: list[dict[str, Any]], back: int) -> tuple[str, list[dict[str, Any]]]:
-    """Branch target and the entries a collapse of depth ``back`` replaces."""
+def plan(path: list[dict[str, Any]], back: int) -> tuple[str, list[dict[str, Any]], str]:
+    """Branch target, the entries a collapse of depth ``back`` replaces, and
+    the current user message text, which the caller must keep."""
     users = [i for i, e in enumerate(path) if is_user_turn(e)]
     if not users:
         raise CollapseError("no user turn on the current branch")
+    cur = users[-1]
     if back == 0:
-        i = users[-1]
-        return path[i]["id"], path[i + 1 :]
-    if back > len(users):
-        raise CollapseError(f"back={back} but the branch has only {len(users)} user turns")
-    i = users[-back]
-    return (path[i - 1]["id"] if i > 0 else "root"), path[i:]
+        return path[cur]["id"], path[cur + 1 :], ""
+    if back >= len(users):
+        if len(users) == 1:
+            raise CollapseError("no finished user turn precedes the current one; use back=0")
+        raise CollapseError(
+            f"back={back} but only {len(users) - 1} finished user turns precede the current one"
+        )
+    i = users[-1 - back]
+    current = _text((path[cur].get("message") or {}).get("content")) or "[non-text content]"
+    return (path[i - 1]["id"] if i > 0 else "root"), path[i:], current
 
 
 def turn_sizes(path: list[dict[str, Any]], n: int) -> list[int]:
@@ -208,12 +214,16 @@ _awaiting_measure: tuple[str, float] | None = None
 # --- tool ----------------------------------------------------------------
 
 
-def digest_summary(span: str, digest: str) -> str:
-    """The branch summary text: the model's digest, framed as finished work."""
-    return (
+def digest_summary(span: str, digest: str, current: str = "") -> str:
+    """The branch summary text: the model's digest, framed as finished work,
+    then the current user message verbatim so the open request survives."""
+    out = (
         f"[turn-collapse] You collapsed {span} into this digest. The work it "
         "describes is done, not abandoned; continue the task from here.\n\n" + digest
     )
+    if current:
+        out += "\n\n[turn-collapse] The current user message, verbatim; answer it:\n\n" + current
+    return out
 
 
 def _session(ctx: fir_ext.Context) -> tuple[dict, dict]:
@@ -230,7 +240,7 @@ def _session(ctx: fir_ext.Context) -> tuple[dict, dict]:
             "back": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "0 = this turn so far; k = the last k user turns, this one included.",
+                "description": "0 = your work this turn; k = that plus the k finished user turns before the current message.",
             },
             "digest": {
                 "type": "string",
@@ -255,13 +265,13 @@ def collapse(params: dict, ctx: fir_ext.Context) -> dict:
     if not session_file or not os.path.isfile(session_file):
         raise CollapseError("collapse needs a persisted session transcript")
     path = branch_path(read_entries(session_file), sess.get("leafId") or "")
-    target, collapsed = plan(path, back)
+    target, collapsed, current = plan(path, back)
 
     tokens_before = int(usage.get("tokens") or 0)
     removed = est_tokens(collapsed)
     added = len(digest) // CHARS_PER_TOKEN
-    span = "this turn so far" if back == 0 else f"the last {back} user turn(s)"
-    ctx.branch_to(target, digest_summary(span, digest))
+    span = "this turn so far" if back == 0 else f"{back} finished user turn(s) and this turn so far"
+    ctx.branch_to(target, digest_summary(span, digest, current))
 
     now = time.time()
     lp = log_path(session_file, sess.get("id") or "session")
@@ -299,9 +309,9 @@ def collapse(params: dict, ctx: fir_ext.Context) -> dict:
 def hint_text(tokens: int, sizes: list[int]) -> str:
     recent = ", ".join(f"{s / 1000:.1f}k" for s in sizes)
     return (
-        f"[turn-collapse] context {tokens / 1000:.0f}k tokens; last {len(sizes)} user "
-        f"turns ~{recent} (oldest first). `collapse` can fold turns you no longer "
-        "need verbatim into a digest."
+        f"[turn-collapse] context {tokens / 1000:.0f}k tokens; last {len(sizes)} finished "
+        f"user turns ~{recent} (oldest first). `collapse` back=k can fold the last k of "
+        "them into a digest when you no longer need them verbatim."
     )
 
 

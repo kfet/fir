@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **turn-collapse could drop the user's new message.** `collapse back=k` counted the current user turn, while the size hint counted only finished turns, so following the hint folded the unanswered request into the digest. `back=k` now folds the k finished turns before the current message, and the tool appends the current user message verbatim to the summary, so the request always survives.
+
 ## [1.87.0] - 2026-12-11
 
 ### Added

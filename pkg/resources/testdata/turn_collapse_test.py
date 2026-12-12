@@ -123,24 +123,30 @@ class PlanTest(Base):
         )
 
     def test_back0_keeps_user_message(self):
-        target, collapsed = self.mod.plan(self.path(), 0)
+        target, collapsed, current = self.mod.plan(self.path(), 0)
         self.assertEqual(target, "u3")
         self.assertEqual([e["id"] for e in collapsed], ["a3"])
+        self.assertEqual(current, "")
 
     def test_back2_skips_sys_ext(self):
-        target, collapsed = self.mod.plan(self.path(), 2)
+        # back counts finished turns only: back=1 folds u2 (and this turn),
+        # never just this turn, and hands back the current message.
+        target, collapsed, current = self.mod.plan(self.path(), 1)
         self.assertEqual(target, "r1")
         self.assertEqual(collapsed[0]["id"], "u2")
+        self.assertEqual(current, "third")
 
     def test_back_all_is_root_parent(self):
-        target, _ = self.mod.plan(self.path(), 3)
+        target, _, _ = self.mod.plan(self.path(), 2)
         self.assertEqual(target, "m0")
-        only_user = [_msg("u", "", "user", "x")]
-        self.assertEqual(self.mod.plan(only_user, 1)[0], "root")
+        two_users = [_msg("u", "", "user", "x"), _msg("v", "u", "user", "y")]
+        self.assertEqual(self.mod.plan(two_users, 1)[0], "root")
+        img = [_msg("u", "", "user", "x"), _msg("v", "u", "user", [{"type": "image"}])]
+        self.assertEqual(self.mod.plan(img, 1)[2], "[non-text content]")
 
     def test_back_too_deep(self):
         with self.assertRaises(self.mod.CollapseError):
-            self.mod.plan(self.path(), 4)
+            self.mod.plan(self.path(), 3)
         with self.assertRaises(self.mod.CollapseError):
             self.mod.plan([], 0)
 
@@ -157,16 +163,17 @@ class PlanTest(Base):
 class CollapseToolTest(Base):
     def test_collapse_branches_and_logs(self):
         ctx = self.ctx()
-        out = self.mod.collapse({"back": 2, "digest": "read x.go; fine"}, ctx)
+        out = self.mod.collapse({"back": 1, "digest": "read x.go; fine"}, ctx)
         ctx.branch_to.assert_called_once()
         target, summary = ctx.branch_to.call_args[0]
         self.assertEqual(target, "r1")
-        self.assertTrue(summary.endswith("\n\nread x.go; fine"))
+        self.assertIn("\n\nread x.go; fine\n\n", summary)
+        self.assertTrue(summary.endswith("answer it:\n\nthird"))
         self.assertIn("not abandoned", summary)
-        self.assertIn("last 2 user turn", out["content"][0]["text"])
+        self.assertIn("1 finished user turn", out["content"][0]["text"])
         rec = self.log()[0]
         self.assertEqual(rec["event"], "collapse")
-        self.assertEqual(rec["back"], 2)
+        self.assertEqual(rec["back"], 1)
         self.assertEqual(rec["tokens_before"], 50_000)
         self.assertLess(rec["tokens_after_est"], 50_000)
         self.assertEqual([c["name"] for c in rec["collapsed_calls"]], ["grep"])
@@ -201,7 +208,8 @@ class HintTest(Base):
             self.mod.on_agent_end({}, ctx)
         text = ctx.prepend.call_args[0][0]
         self.assertIn("context 50k tokens", text)
-        self.assertIn("`collapse`", text)
+        self.assertIn("last 3 finished user turns", text)
+        self.assertIn("`collapse` back=k", text)
 
     def test_no_hint_below_threshold_or_disabled(self):
         ctx = self.ctx(tokens=5_000)
