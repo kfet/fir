@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.87.1] - 2026-12-12
+
 ### Fixed
 - **turn-collapse could drop the user's new message.** `collapse back=k` counted the current user turn, while the size hint counted only finished turns, so following the hint folded the unanswered request into the digest. `back=k` now folds the k finished turns before the current message, and the tool appends the current user message verbatim to the summary, so the request always survives.
+
+### Changed
+- **Model catalog regenerated**: added `azure-openai-responses/gpt-6.3-astra`, `openai/gpt-6.3-astra`, `opencode-go/deepseek-v4.1-flash-fast`, `opencode/gpt-6.3-astra` (+4 on aggregators); removed 10 aggregator model(s); 27 model(s) with changed pricing/limits.
 
 ## [1.87.0] - 2026-12-11
 
