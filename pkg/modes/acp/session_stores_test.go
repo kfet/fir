@@ -82,7 +82,7 @@ func TestListSessions_IncludesSessionStores(t *testing.T) {
 		t.Fatalf("sessions = %+v", resp.Sessions)
 	}
 	s := resp.Sessions[0]
-	if s.SessionId != archived || s.Title == nil || *s.Title != "[zbox] archived-one" {
+	if s.SessionId != sessionUUIDFromPath(archived) || s.SessionId == "" || s.Title == nil || *s.Title != "[zbox] archived-one" {
 		t.Errorf("session = %+v (title %v)", s, s.Title)
 	}
 	if s.Meta["fir/store"] != "zbox" || s.Meta["fir/readOnly"] != true {

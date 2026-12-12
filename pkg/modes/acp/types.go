@@ -57,7 +57,8 @@ type ListSessionsRequest struct {
 
 // SessionInfo describes a session in a session/list response.
 type SessionInfo struct {
-	// SessionId is the unique identifier for this session (file path for disk sessions).
+	// SessionId is the session's canonical id: the bare UUID from its
+	// <timestamp>_<uuid>.jsonl transcript name (see ids.go).
 	SessionId string `json:"sessionId"`
 	// Cwd is the working directory the session was created in.
 	Cwd string `json:"cwd,omitempty"`
@@ -78,7 +79,9 @@ type ListSessionsResponse struct {
 
 // ResumeSessionRequest is the request for session/resume.
 type ResumeSessionRequest struct {
-	// SessionId is the session to resume (file path, from listSessions).
+	// SessionId is the session to resume: its UUID. A transcript path (what
+	// older fir builds listed) is still accepted and normalised to the UUID;
+	// the connection then echoes that session under the path (ids.go).
 	SessionId string `json:"sessionId"`
 	// Cwd is the working directory to use.
 	Cwd string `json:"cwd,omitempty"`

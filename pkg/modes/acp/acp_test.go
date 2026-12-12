@@ -621,7 +621,8 @@ func TestListSessions_SkipsEmptySessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Real session with a message — must be returned.
-	real := filepath.Join(dir, "2026-01-01T00-00-00Z_real-id.jsonl")
+	const realID = "0b7e2a4c-1111-4222-8333-444455556666"
+	real := filepath.Join(dir, "2026-01-01T00-00-00Z_"+realID+".jsonl")
 	body := header + `{"type":"message","message":{"role":"user","content":"hi"}}` + "\n"
 	if err := os.WriteFile(real, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -634,8 +635,9 @@ func TestListSessions_SkipsEmptySessions(t *testing.T) {
 	if len(resp.Sessions) != 1 {
 		t.Fatalf("expected 1 non-empty session, got %d: %+v", len(resp.Sessions), resp.Sessions)
 	}
-	if resp.Sessions[0].SessionId != real {
-		t.Errorf("expected real session %q, got %q", real, resp.Sessions[0].SessionId)
+	// The bare UUID from the file name, never the path.
+	if resp.Sessions[0].SessionId != realID {
+		t.Errorf("expected real session %q, got %q", realID, resp.Sessions[0].SessionId)
 	}
 }
 

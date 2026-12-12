@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **ACP: one session id.** `session/list`, resume, load, fork and every `session/update` now use the bare session UUID, never the transcript path. Path ids are still accepted everywhere and normalised to the UUID before lookup, so a session can no longer be live twice; a client that resumed with a path keeps receiving that session under its path.
+
 ## [1.87.1] - 2026-12-12
 
 ### Fixed

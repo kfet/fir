@@ -44,7 +44,17 @@ func (pa *firAgent) resolveTranscript(sessionID string) string {
 	if t := store.ResolveHandle(pa.agentDir, sessionID); t != "" {
 		return t
 	}
-	return pa.migrateLegacyConfig(sessionID)
+	if t := pa.migrateLegacyConfig(sessionID); t != "" {
+		return t
+	}
+	// Older builds keyed state by the path id the client resumed with.
+	if h := pa.ids.hint(sessionID); h != "" && h != sessionID {
+		if t := store.ResolveHandle(pa.agentDir, h); t != "" {
+			return t
+		}
+		return pa.migrateLegacyConfig(h)
+	}
+	return ""
 }
 
 // legacyConfigDir is where fir v1.24.0 kept per-sessionId ACP configs.
@@ -123,6 +133,10 @@ func (pa *firAgent) forgetSession(sessionID string) bool {
 		return false
 	}
 	bound := store.ForgetHandle(pa.agentDir, sessionID)
+	if h := pa.ids.hint(sessionID); h != "" && h != sessionID && pa.forgetSession(h) {
+		bound = true
+	}
+	pa.ids.drop(sessionID)
 	sum := sha256.Sum256([]byte(sessionID))
 	if os.Remove(filepath.Join(pa.legacyConfigDir(), hex.EncodeToString(sum[:16])+".json")) == nil {
 		bound = true

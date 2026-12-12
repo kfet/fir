@@ -494,8 +494,12 @@ func (pa *firAgent) listSessionsLocal(_ context.Context, params ListSessionsRequ
 			}
 			title = &msg
 		}
+		id := sessionUUIDFromPath(s.Path)
+		if id == "" {
+			id = s.Path // no UUID in the file name: the path is all there is
+		}
 		info := SessionInfo{
-			SessionId: s.Path,
+			SessionId: id,
 			Cwd:       s.Cwd,
 			Title:     title,
 			UpdatedAt: s.Modified.UTC().Format("2006-01-02T15:04:05Z07:00"),
@@ -532,13 +536,19 @@ func (pa *firAgent) resumeSessionLocal(ctx context.Context, params ResumeSession
 	// If the sessionId is a bare UUID (from session/new), resolve it to the actual
 	// session file path by searching known session directories.
 	agentDir := resolveAgentDir()
+	// A path id names the same session as its UUID: key the live session by
+	// the UUID and open the exact file the client named (ids.go).
+	if canonical := canonicalSessionID(params.SessionId); canonical != params.SessionId {
+		pa.ids.note(params.SessionId, canonical)
+		params.SessionId = canonical
+	}
 	sessionPath := params.SessionId
 	createFreshInstead := false
 
 	// Check if sessionId looks like a UUID (not a file path).
-	if !strings.Contains(params.SessionId, string(filepath.Separator)) && !strings.Contains(params.SessionId, ".jsonl") {
-		// Try to find the session file by UUID in known session directories.
-		resolved := resolveSessionByUUID(params.SessionId, agentDir, cwd)
+	if !isPathSessionID(params.SessionId) {
+		// Prefer the path the client named; else search known session dirs.
+		resolved := pa.resolveSessionFilePath(params.SessionId, cwd)
 		if resolved == "" && params.At != "" {
 			return ResumeSessionResponse{}, fmt.Errorf("session %q not found; cannot fork at %q", params.SessionId, params.At)
 		}
@@ -584,7 +594,8 @@ func (pa *firAgent) resumeSessionLocal(ctx context.Context, params ResumeSession
 		return ResumeSessionResponse{}, fmt.Errorf("invalid session path: must be within sessions directory (sessionId=%q, resolved=%q, sessionsDir=%q)", params.SessionId, sessionPath, store.SessionsDir(agentDir))
 	}
 
-	// Use params.SessionId as the new session's ID so the client can reference it.
+	// The live session is keyed by the canonical UUID (or, for a transcript
+	// with no UUID in its name, the path the client sent).
 	sessionID := params.SessionId
 	forkedAt := ""
 	if params.At != "" {
@@ -686,12 +697,18 @@ func (pa *firAgent) sessionMCPConfigs(cwd string) map[string]mcp.ServerConfig {
 }
 
 // resolveSessionFilePath resolves a sessionID to an existing on-disk session
-// file path, or "" if none exists. It accepts either a bare UUID (resolved by
-// searching known session dirs) or an explicit path (validated to live within
+// file path, or "" if none exists. It accepts either a bare UUID (resolved via
+// the path the client last named for it, else by searching known session
+// dirs) or an explicit path (validated to live within
 // a sessions directory).
 func (pa *firAgent) resolveSessionFilePath(sessionID, cwd string) string {
 	agentDir := resolveAgentDir()
-	if !strings.Contains(sessionID, string(filepath.Separator)) && !strings.Contains(sessionID, ".jsonl") {
+	if !isPathSessionID(sessionID) {
+		if h := pa.ids.hint(sessionID); h != "" {
+			if p := pa.resolveSessionFilePath(h, cwd); p != "" {
+				return p
+			}
+		}
 		return resolveSessionByUUID(sessionID, agentDir, cwd)
 	}
 	absPath, err := filepath.Abs(sessionID)

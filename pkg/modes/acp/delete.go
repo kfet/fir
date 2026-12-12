@@ -45,7 +45,7 @@ func (pa *firAgent) DeleteSession(ctx context.Context, params acpsdk.DeleteSessi
 		if _, err := uuid.Parse(id); err != nil {
 			return acpsdk.DeleteSessionResponse{}, newSessionNotFound(id)
 		}
-		path = resolveSessionByUUID(id, resolveAgentDir(), "")
+		path = pa.resolveSessionFilePath(id, "")
 	}
 	if path == "" {
 		return acpsdk.DeleteSessionResponse{}, newSessionNotFound(id)

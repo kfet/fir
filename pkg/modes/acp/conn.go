@@ -50,7 +50,14 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 	mu := sync.Mutex{}
 	sessionCancels := map[string]func(){}
 
-	return func(ctx context.Context, method string, params json.RawMessage) (any, *acpsdk.RequestError) {
+	var dispatch acpsdk.MethodHandler
+	// Every handler sees the canonical session UUID; the response goes out
+	// under the id the client used (ids.go).
+	wrapped := func(ctx context.Context, method string, params json.RawMessage) (any, *acpsdk.RequestError) {
+		resp, rerr := dispatch(ctx, method, pa.ids.inbound(params))
+		return pa.ids.outbound(resp), rerr
+	}
+	dispatch = func(ctx context.Context, method string, params json.RawMessage) (any, *acpsdk.RequestError) {
 		firlog.Debug("acp: incoming method", "method", method, "params", string(params))
 		switch method {
 		case "authenticate":
@@ -443,6 +450,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			return nil, acpsdk.NewMethodNotFound(method)
 		}
 	}
+	return wrapped
 }
 
 // rawConn wraps an *acpsdk.Connection and implements acpConn.
@@ -450,50 +458,58 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 // so that we can handle session/list, session/load, and session/resume.
 type rawConn struct {
 	conn *acpsdk.Connection
+	ids  *sessionIDs // rewrites outgoing sessionIds to the client's aliases
+}
+
+func (r *rawConn) out(v any) any {
+	if r.ids == nil {
+		return v
+	}
+	return r.ids.outbound(v)
 }
 
 func (r *rawConn) SessionUpdate(ctx context.Context, params acpsdk.SessionNotification) error {
-	return r.conn.SendNotification(ctx, acpsdk.ClientMethodSessionUpdate, params)
+	return r.conn.SendNotification(ctx, acpsdk.ClientMethodSessionUpdate, r.out(params))
 }
 
 func (r *rawConn) CreateTerminal(ctx context.Context, params acpsdk.CreateTerminalRequest) (acpsdk.CreateTerminalResponse, error) {
-	return acpsdk.SendRequest[acpsdk.CreateTerminalResponse](r.conn, ctx, acpsdk.ClientMethodTerminalCreate, params)
+	return acpsdk.SendRequest[acpsdk.CreateTerminalResponse](r.conn, ctx, acpsdk.ClientMethodTerminalCreate, r.out(params))
 }
 
 func (r *rawConn) KillTerminal(ctx context.Context, params acpsdk.KillTerminalRequest) (acpsdk.KillTerminalResponse, error) {
-	return acpsdk.SendRequest[acpsdk.KillTerminalResponse](r.conn, ctx, acpsdk.ClientMethodTerminalKill, params)
+	return acpsdk.SendRequest[acpsdk.KillTerminalResponse](r.conn, ctx, acpsdk.ClientMethodTerminalKill, r.out(params))
 }
 
 func (r *rawConn) ReleaseTerminal(ctx context.Context, params acpsdk.ReleaseTerminalRequest) (acpsdk.ReleaseTerminalResponse, error) {
-	return acpsdk.SendRequest[acpsdk.ReleaseTerminalResponse](r.conn, ctx, acpsdk.ClientMethodTerminalRelease, params)
+	return acpsdk.SendRequest[acpsdk.ReleaseTerminalResponse](r.conn, ctx, acpsdk.ClientMethodTerminalRelease, r.out(params))
 }
 
 func (r *rawConn) TerminalOutput(ctx context.Context, params acpsdk.TerminalOutputRequest) (acpsdk.TerminalOutputResponse, error) {
-	return acpsdk.SendRequest[acpsdk.TerminalOutputResponse](r.conn, ctx, acpsdk.ClientMethodTerminalOutput, params)
+	return acpsdk.SendRequest[acpsdk.TerminalOutputResponse](r.conn, ctx, acpsdk.ClientMethodTerminalOutput, r.out(params))
 }
 
 func (r *rawConn) WaitForTerminalExit(ctx context.Context, params acpsdk.WaitForTerminalExitRequest) (acpsdk.WaitForTerminalExitResponse, error) {
-	return acpsdk.SendRequest[acpsdk.WaitForTerminalExitResponse](r.conn, ctx, acpsdk.ClientMethodTerminalWaitForExit, params)
+	return acpsdk.SendRequest[acpsdk.WaitForTerminalExitResponse](r.conn, ctx, acpsdk.ClientMethodTerminalWaitForExit, r.out(params))
 }
 
 func (r *rawConn) ReadTextFile(ctx context.Context, params acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
-	return acpsdk.SendRequest[acpsdk.ReadTextFileResponse](r.conn, ctx, acpsdk.ClientMethodFsReadTextFile, params)
+	return acpsdk.SendRequest[acpsdk.ReadTextFileResponse](r.conn, ctx, acpsdk.ClientMethodFsReadTextFile, r.out(params))
 }
 
 func (r *rawConn) RequestPermission(ctx context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
-	return acpsdk.SendRequest[acpsdk.RequestPermissionResponse](r.conn, ctx, acpsdk.ClientMethodSessionRequestPermission, params)
+	return acpsdk.SendRequest[acpsdk.RequestPermissionResponse](r.conn, ctx, acpsdk.ClientMethodSessionRequestPermission, r.out(params))
 }
 
 func (r *rawConn) CreateElicitation(ctx context.Context, params acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
-	return acpsdk.SendRequest[acpsdk.CreateElicitationResponse](r.conn, ctx, acpsdk.ClientMethodElicitationCreate, params)
+	return acpsdk.SendRequest[acpsdk.CreateElicitationResponse](r.conn, ctx, acpsdk.ClientMethodElicitationCreate, r.out(params))
 }
 
 func (r *rawConn) WriteTextFile(ctx context.Context, params acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error) {
-	return acpsdk.SendRequest[acpsdk.WriteTextFileResponse](r.conn, ctx, acpsdk.ClientMethodFsWriteTextFile, params)
+	return acpsdk.SendRequest[acpsdk.WriteTextFileResponse](r.conn, ctx, acpsdk.ClientMethodFsWriteTextFile, r.out(params))
 }
 
 func (r *rawConn) UnstableAuthStatusUpdate(ctx context.Context, params acpsdk.UnstableAuthStatusUpdateNotification) error {
-	return r.conn.SendNotification(ctx, acpsdk.ClientMethodAuthStatusUpdate, params)
+	return r.conn.SendNotification(ctx, acpsdk.ClientMethodAuthStatusUpdate, r.out(params))
 }
 
 // NotifyExtension sends an ACP extension-method notification. Method names
@@ -503,7 +519,7 @@ func (r *rawConn) NotifyExtension(ctx context.Context, method string, params any
 	if !strings.HasPrefix(method, "_") {
 		return fmt.Errorf("extension method name must start with '_' (got %q)", method)
 	}
-	return r.conn.SendNotification(ctx, method, params)
+	return r.conn.SendNotification(ctx, method, r.out(params))
 }
 
 // toReqErr converts a Go error to a JSON-RPC RequestError.
@@ -554,7 +570,7 @@ func newRawConn(pa *firAgent, stdout io.Writer, stdin io.Reader) (acpConn, <-cha
 	wn := newWriteNotifier(stdout)
 	handler := rawMethodHandler(pa, wn)
 	conn := acpsdk.NewConnection(handler, wn, stdin)
-	return &rawConn{conn: conn}, conn.Done()
+	return &rawConn{conn: conn, ids: &pa.ids}, conn.Done()
 }
 
 // mergeMeta sets _meta[key]=true on a capability object, creating either

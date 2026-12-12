@@ -117,8 +117,11 @@ type firAgent struct {
 	options  Options
 	commands *slashcmd.Registry
 
-	mu          sync.Mutex
-	sessions    map[string]*firSession
+	mu       sync.Mutex
+	sessions map[string]*firSession
+	// ids normalises path session ids to UUIDs and remembers the
+	// client's path aliases (ids.go).
+	ids         sessionIDs
 	clientCaps  acpsdk.ClientCapabilities
 	authMethods []ExtendedAuthMethod
 	authStorage *auth.AuthStorage // global auth storage from Initialize, shared by all sessions
