@@ -77,6 +77,22 @@ fi
 
 git worktree add "$WORKTREE" -b "$BRANCH" >/dev/null
 
+# A git-ignored scratch dir that `git worktree remove` deletes with the
+# worktree. info/exclude is local to this clone and shared by its worktrees.
+# Shell builtins only: the PATH here may be minimal.
+EXCLUDE="$(git rev-parse --git-common-dir)/info/exclude"
+has_scratch() {
+  [ -f "$EXCLUDE" ] || return 1
+  while IFS= read -r l || [ -n "$l" ]; do [ "$l" = .scratch/ ] && return 0; done < "$EXCLUDE"
+  return 1
+}
+[ -d "${EXCLUDE%/*}" ] || mkdir -p "${EXCLUDE%/*}" 2>/dev/null || true
+has_scratch || { printf '\n.scratch/\n' >> "$EXCLUDE"; } 2>/dev/null ||
+  echo "spawn.sh: could not add .scratch/ to $EXCLUDE; git will not ignore it" >&2
+TASK_TEXT="$TASK_TEXT
+
+Put temporary files in ./.scratch/, not in /tmp. Git ignores it, and it is deleted with the worktree."
+
 TASK_FILE="$(mktemp "${TMPDIR:-/tmp}/firtask.XXXXXX")"
 printf '%s\n' "$TASK_TEXT" > "$TASK_FILE"
 

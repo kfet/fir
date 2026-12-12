@@ -150,8 +150,20 @@ func TestWTSpawnRunsAgentInPTY(t *testing.T) {
 	if strings.Contains(out, "tmux") {
 		t.Errorf("spawn must not use tmux:\n%s", out)
 	}
-	want := "ARGS[" + repo + "-wt-feat.x][6h][--session-name feat.x " + task + "]"
+	want := "ARGS[" + repo + "-wt-feat.x][6h][--session-name feat.x " + task
 	waitFor(t, "agent output", func() bool { return strings.Contains(m.capture("feat.x:agent"), want) })
+	// The task names the scratch dir, and git ignores it in the worktree.
+	waitFor(t, "scratch hint", func() bool { return strings.Contains(m.capture("feat.x:agent"), "./.scratch/") })
+	wt := repo + "-wt-feat.x"
+	if err := os.MkdirAll(filepath.Join(wt, ".scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".scratch", "f"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := m.run(wt, "git", "status", "--porcelain"); err != nil || strings.TrimSpace(st) != "" {
+		t.Errorf("scratch dir not ignored: %v %q", err, st)
+	}
 	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "firtask.*")); len(left) > 0 {
 		for _, f := range left {
 			if b, _ := os.ReadFile(f); strings.Contains(string(b), task) {

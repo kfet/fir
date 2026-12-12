@@ -4,6 +4,7 @@
 
 ### Changed
 - **ACP: one session id.** `session/list`, resume, load, fork and every `session/update` now use the bare session UUID, never the transcript path. Path ids are still accepted everywhere and normalised to the UUID before lookup, so a session can no longer be live twice; a client that resumed with a path keeps receiving that session under its path.
+- **`wt` / `ship-wt`: agents get a git-ignored `./.scratch/` dir.** `spawn.sh` adds `.scratch/` to the repo's local `info/exclude` (never committed) and tells the agent to put temp files there, not in `/tmp`, so `git worktree remove` cleans them up with the worktree.
 
 ## [1.87.1] - 2026-12-12
 
