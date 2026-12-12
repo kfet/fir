@@ -2,9 +2,12 @@
 
 ## [Unreleased]
 
+## [1.87.2] - 2026-12-12
+
 ### Changed
 - **ACP: one session id.** `session/list`, resume, load, fork and every `session/update` now use the bare session UUID, never the transcript path. Path ids are still accepted everywhere and normalised to the UUID before lookup, so a session can no longer be live twice; a client that resumed with a path keeps receiving that session under its path.
 - **`wt` / `ship-wt`: agents get a git-ignored `./.scratch/` dir.** `spawn.sh` adds `.scratch/` to the repo's local `info/exclude` (never committed) and tells the agent to put temp files there, not in `/tmp`, so `git worktree remove` cleans them up with the worktree.
+- **Model catalog regenerated**: added `azure-openai-responses/gpt-6-luna-healthcare`, `azure-openai-responses/gpt-6.1-terra-healthcare`, `azure-openai-responses/gpt-6.3-astra-healthcare`, `openai/gpt-6-luna-healthcare`, `openai/gpt-6.1-terra-healthcare`, `openai/gpt-6.3-astra-healthcare`; removed `azure-openai-responses/gpt-5`, `azure-openai-responses/gpt-5-mini`, `azure-openai-responses/gpt-5-nano`, `azure-openai-responses/gpt-5-pro`, `azure-openai-responses/o3`, `azure-openai-responses/o3-pro`, `openai/gpt-5`, `openai/gpt-5-mini` +6 more; 12 model(s) with changed pricing/limits.
 
 ## [1.87.1] - 2026-12-12
 
