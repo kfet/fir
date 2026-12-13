@@ -2,12 +2,15 @@
 
 ## [Unreleased]
 
+## [1.87.3] - 2026-12-13
+
 ### Fixed
 - ACP reaper/release tests no longer flake under race-detector load: wait caps widened to 20s.
 - `/ctx` and ctx findings read only logs modified in the last 30 days (`days` in `ctx.json`, 0 = no limit; `/ctx all` ignores it), and session start no longer scans every past ctx log — `/ctx` no longer times out on large session histories.
 - recall skill: stale-fact check searches the bookmark's key with `--cwd` (an all-store search could outlast the bash timeout and read as "no newer session"); yes/no questions no longer confirm the old value — haiku stale 8/16 → 14/16 across 4 grid cells (deepseek not re-run)
 
 ### Changed
+- Model catalog regenerated: added `amazon-bedrock/{global.,us.,}openai.gpt-6.3-astra`, `github-copilot/gpt-6.3-astra`; removed `zai/glm-4.7`, `zai/glm-5-turbo`, `zai/glm-5.2`, `zai/glm-5.2-highspeed`, `zai/glm-5.3-highspeed`; changed pricing/limits — huggingface: Amazon-FMR/Ergo, MiniMax-M3.1-Flash, Qwen3.6-27B, GLM-5.2, GLM-5.3-Flash; openrouter: amazon/ergo-1.0:tee, qwen3-vl-235b-a22b-instruct, qwen3.5-397b-a17b, qwen3.6-35b-a3b, qwen3.8-27b, +5 more
 - prompt-optimize and autoresearch-create skills: add a design-variation grid step (paraphrases × scenario subsets × models, report "holds in k of n cells")
 - docs/design/session-stitch.md: recall-gate robustness grid results, root causes, and the arXiv 2612.15599 motivation
 
