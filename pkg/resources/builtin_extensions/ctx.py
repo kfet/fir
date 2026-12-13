@@ -34,7 +34,10 @@ This extension adds:
 
 Config (``ctx.json`` in the fir config dir, all optional)::
 
-    {"nudge": true, "pinned": ["system prompt:*", "*auth*"]}
+    {"nudge": true, "pinned": ["system prompt:*", "*auth*"], "days": 30}
+
+``days`` limits cross-session reports and findings to logs modified in
+the last N days (default 30; 0 = no limit). ``/ctx all ...`` ignores it.
 
 ``FIR_CTX_NUDGE=0`` disables the nudge. Nudge/dismiss/snooze state lives
 in the global ``ctx-state.json``.
@@ -297,6 +300,7 @@ RARE_MIN_COVERAGE = 0.05  # fraction of turns with any cite
 RARE_MIN_TOK = 1000
 RARE_MIN_PRESENT = 20
 FINDINGS_TTL = 600.0  # seconds between cross-session recomputes
+DEFAULT_DAYS = 30.0  # only logs modified this recently feed reports/findings
 EXT_SOURCES = {"tool schema", "SYS_EXT section", "SYS_EXT", "lesson"}
 READ_TOOLS = {"read", "edit", "write", "multiedit"}
 
@@ -525,12 +529,33 @@ def session_log(ctx: fir_ext.Context) -> Log | None:
     return _log
 
 
-def all_logs(root: str) -> list[Log]:
+def window_days() -> float:
+    """Age window for cross-session logs; 0 or less means no limit."""
+    cfg = fir_ext.load_config() or {}
+    try:
+        return float(cfg.get("days", DEFAULT_DAYS))
+    except (TypeError, ValueError):
+        return DEFAULT_DAYS
+
+
+def all_logs(root: str, days: float | None = None) -> list[Log]:
+    """Logs modified within the window. Older ones are skipped and evicted."""
+    if days is None:
+        days = window_days()
+    cutoff = time.time() - days * 86400 if days > 0 else 0.0
+    keep: dict[str, Log] = {}
     for p in glob.glob(os.path.join(root, "*", "ctx-*.jsonl")):
-        if p not in _logs:
-            _logs[p] = Log(p)
-        _logs[p].refresh()
-    return list(_logs.values())
+        try:
+            if cutoff and os.path.getmtime(p) < cutoff:
+                continue
+        except OSError:
+            continue
+        log = _logs.get(p) or Log(p)
+        log.refresh()
+        keep[p] = log
+    _logs.clear()
+    _logs.update(keep)
+    return list(keep.values())
 
 
 def current_findings(ctx: fir_ext.Context, force: bool = False) -> dict[str, dict[str, Any]]:
@@ -659,7 +684,6 @@ def on_tool_call(params: Any, ctx: fir_ext.Context) -> None:
 def on_session_start(params: Any, ctx: fir_ext.Context) -> None:
     with contextlib.suppress(Exception):
         session_log(ctx)
-        current_findings(ctx)
 
 
 @fir_ext.on("agent_start")
@@ -717,11 +741,14 @@ def maybe_nudge(ctx: fir_ext.Context) -> None:
 
 @fir_ext.command(
     name="ctx",
-    description="Prompt-provenance report (per model), or /ctx findings | <owner> | <model>",
+    description="Prompt-provenance report (per model, recent logs), or /ctx [all] findings | <owner> | <model>",
 )
 def cmd_ctx(args: list[str], ctx: fir_ext.Context) -> dict[str, Any]:
     _, pinned = settings()
-    agg = aggregate(all_logs(sessions_root(ctx.get_session_file())))
+    days = None
+    if args and args[0] == "all":
+        days, args = 0.0, args[1:]
+    agg = aggregate(all_logs(sessions_root(ctx.get_session_file()), days))
     if not args:
         return {"message": render_report(agg, pinned)}
     arg = args[0]

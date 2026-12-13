@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -356,6 +357,31 @@ class FindingsTest(CtxTest):
         self.assertNotIn("pipe", out)
         self.assertIn("cost:tools.pipe", self.mod.cmd_ctx(["findings"], self.ctx)["message"])
         self.assertIn("no findings", self.mod.ctx_report({"owner": "nope"}, self.ctx)["message"])
+
+    def test_age_window_and_all(self):
+        old = os.path.join(self.sdir, "ctx-old.jsonl")
+        self.write([_src(1, "zzzzz", "tool schema", "mcp:old", 900), _turn(1, ["zzzzz"])], old)
+        self.write(self.base_rows())
+        now = time.time()
+        os.utime(old, (now - 31 * 86400, now - 31 * 86400))
+        os.utime(self.log, (now - 29 * 86400, now - 29 * 86400))
+
+        def paths(logs):
+            return sorted(os.path.basename(g.path) for g in logs)
+
+        self.assertEqual(paths(self.mod.all_logs(self.root)), ["ctx-sid1.jsonl"])
+        self.assertNotIn(old, self.mod._logs)  # evicted
+        self.assertEqual(len(self.mod.all_logs(self.root, 0)), 2)
+        self.assertNotIn("mcp:old", self.mod.cmd_ctx([], self.ctx)["message"])
+        self.assertIn("mcp:old", self.mod.cmd_ctx(["all"], self.ctx)["message"])
+        with open(os.path.join(self.cfg, "ctx.json"), "w") as f:
+            json.dump({"days": 0}, f)
+        self.assertEqual(len(self.mod.all_logs(self.root)), 2)
+
+    def test_session_start_skips_cross_session_scan(self):
+        with mock.patch.object(self.mod, "all_logs") as al:
+            self.mod.on_session_start({}, self.ctx)
+        al.assert_not_called()
 
     def test_agent_end_never_prepends(self):
         self.mod.FINDINGS_TTL = 0
