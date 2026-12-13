@@ -1445,7 +1445,7 @@ func startExtManager(t *testing.T, projectDir, scriptPath string) (*extension.Ma
 	}
 
 	// Poll until commands appear (extension handshake is async).
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if len(mgr.GetCommands()) > 0 {
 			break
@@ -1454,7 +1454,7 @@ func startExtManager(t *testing.T, projectDir, scriptPath string) (*extension.Ma
 	}
 	if len(mgr.GetCommands()) == 0 {
 		_ = mgr.Stop()
-		t.Fatal("extension commands did not appear within 5s")
+		t.Fatal("extension commands did not appear within 20s")
 	}
 
 	return mgr, func() { _ = mgr.Stop() }

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- ACP reaper/release tests no longer flake under race-detector load: wait caps widened to 20s.
 - `/ctx` and ctx findings read only logs modified in the last 30 days (`days` in `ctx.json`, 0 = no limit; `/ctx all` ignores it), and session start no longer scans every past ctx log — `/ctx` no longer times out on large session histories.
 
 ## [1.87.2] - 2026-12-12

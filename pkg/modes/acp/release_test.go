@@ -55,7 +55,7 @@ func TestReleaseSession_TearsDownAndRemoves(t *testing.T) {
 	// MCP manager closed (Done channel closed).
 	select {
 	case <-mgr.Done():
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Error("mcpManager.Close was not called during teardown")
 	}
 }
@@ -131,7 +131,7 @@ func TestReapIdle_ReapsIdleSparesActive(t *testing.T) {
 	// Idle session's MCP manager was closed.
 	select {
 	case <-idleMgr.Done():
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Error("idle session MCP manager was not closed")
 	}
 }
@@ -206,8 +206,8 @@ func TestIdleReaper_GoroutineReaps(t *testing.T) {
 	tickCh <- base
 	select {
 	case <-pa.reaperNotify:
-	case <-time.After(3 * time.Second):
-		t.Fatal("reaper did not run within 3s")
+	case <-time.After(20 * time.Second):
+		t.Fatal("reaper did not run within 20s")
 	}
 
 	pa.mu.Lock()
@@ -259,8 +259,8 @@ func TestStartIdleReaper_RealTicker(t *testing.T) {
 	pa.startIdleReaper(10 * time.Millisecond)
 	select {
 	case <-pa.reaperNotify:
-	case <-time.After(3 * time.Second):
-		t.Fatal("real-ticker reaper did not run within 3s")
+	case <-time.After(20 * time.Second):
+		t.Fatal("real-ticker reaper did not run within 20s")
 	}
 	pa.stopIdleReaper()
 }

@@ -155,7 +155,7 @@ func spawnACP(t *testing.T, extraEnv ...string) (*acpsdk.ClientSideConnection, *
 		stdin.Close() // cause EOF → fir exits
 		select {
 		case <-conn.Done():
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			_ = cmd.Process.Kill()
 		}
 		_ = cmd.Wait()

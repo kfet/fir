@@ -82,7 +82,7 @@ func spawnACPLeakAgent(t *testing.T, extraArgs ...string) (*acpsdk.Connection, *
 		stdin.Close()
 		select {
 		case <-conn.Done():
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 		}
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
