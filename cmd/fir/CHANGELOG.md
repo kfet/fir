@@ -5,6 +5,11 @@
 ### Fixed
 - ACP reaper/release tests no longer flake under race-detector load: wait caps widened to 20s.
 - `/ctx` and ctx findings read only logs modified in the last 30 days (`days` in `ctx.json`, 0 = no limit; `/ctx all` ignores it), and session start no longer scans every past ctx log — `/ctx` no longer times out on large session histories.
+- recall skill: stale-fact check searches the bookmark's key with `--cwd` (an all-store search could outlast the bash timeout and read as "no newer session"); yes/no questions no longer confirm the old value — haiku stale 8/16 → 14/16 across 4 grid cells (deepseek not re-run)
+
+### Changed
+- prompt-optimize and autoresearch-create skills: add a design-variation grid step (paraphrases × scenario subsets × models, report "holds in k of n cells")
+- docs/design/session-stitch.md: recall-gate robustness grid results, root causes, and the arXiv 2612.15599 motivation
 
 ## [1.87.2] - 2026-12-12
 

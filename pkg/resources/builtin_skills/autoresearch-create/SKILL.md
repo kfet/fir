@@ -109,6 +109,7 @@ Re-read `autoresearch.md`. Identify patterns. Generate fresh hypotheses. Report 
 
 ## Phase 3 — Wrap Up
 
+0. **Design grid.** Re-run the best version and the baseline on a grid of design variations: 2+ paraphrases of the task/prompt x 2+ scenario subsets (new cases of the same kinds) x 2+ models (or machines, for perf work). Report "holds in k of n cells" next to the headline number. A win that holds only in the cell you tuned on is not a win. Seed re-runs rarely reverse a conclusion; design changes reversed 13–81% of them in arXiv 2612.15599.
 1. Update `autoresearch.md` fully.
 2. Report: total experiments, best value vs baseline (absolute + %), top 3 wins, remaining hypotheses, and campaign efficiency (total wall time, keep rate, wall/win — see `/autoresearch`).
 3. Offer to merge the worktree/branch back.

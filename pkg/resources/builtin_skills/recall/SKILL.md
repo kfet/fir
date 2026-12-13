@@ -72,8 +72,14 @@ session for the same terms, bookmarked or not. A complete-looking slice is
 the trap here: later sessions often change a value without bookmarking it.
 
 ```bash
-fir sessions search --kind transcript -i 'term1|term2' --cwd "$REPO" | head -40   # newest first: hits above the bookmark's session are newer
+fir sessions search --kind transcript -i 'KEY|term1' --cwd "$REPO" | head -40   # newest first: hits above the bookmark's session are newer
 ```
+
+KEY is the name the bookmark gives the value (env var, config key, file,
+host alias). A later change names the key, rarely the question's words.
+Keep `--cwd`: without it the search scans every store and can outlast the
+bash timeout, which looks like "no newer session". A yes/no question ("is
+X still Y?") carries the old value; check it like any other.
 
 Answer with the newest grounded value and cite both ("45s per s7 on 11-09;
 was 300s per s3 bookmark"). If the live system is cheap to check (a file, a

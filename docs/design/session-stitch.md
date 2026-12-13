@@ -320,6 +320,94 @@ If coverage-honesty isn't calibrated, stop and fix that before anything
 else — a generative recall loop poisons itself at exactly the rate it
 learns.
 
+### Robustness — does the gate survive design changes?
+
+**Motivation.** arXiv 2612.15599 (NeurIPS 2026 E&D runner-up) re-ran
+published agent evaluations under small design changes (prompt wording,
+task subset, model). Those changes reversed the conclusion in 13–81% of
+cases. Re-running with new seeds reversed none. So a gate measured in one
+cell (one prompt, one question set, one model), even with seed repeats,
+says little about whether it holds.
+
+**Grid method.** Fix the claim, then vary the design, not the seed:
+paraphrase (P0 original prompt / P1 reworded) × question set (A original
+Q1–5 / B new questions of the same kinds: 2 joins, 1 stale, 2 missing) ×
+model (haiku-5.5 / deepseek-chat). 2 runs per query (10 per cell); 4
+for the haiku before/after comparison.
+Score each cell with a regex grader plus a hand check of failures, and
+report **"holds in k of n cells"**. This grid is now a standard step in
+the `prompt-optimize` and `autoresearch-create` skills. The fixtures are
+a store of seeded quillmesh sessions; the harness (run.sh, grade.py) stays
+outside the repo.
+
+**Baseline result** (fir 1.87.2). The Phase 1 claim ("every run
+correct") held in **1/8 cells** strictly and in 4/8 at ≥75% per part
+(all haiku cells, no deepseek ones). Failure modes:
+- *Missed join hop*: "which tool, directory and host?" was answered from
+  the migration transcript alone, with "host: not established". The host
+  was in a separate bookmark.
+- *Stale fact under yes/no wording*: "Is the cache still 5 minutes?" got
+  "yes, 300s" in 2/2 runs. The 45s change sat in a later, unbookmarked
+  session, and the search that should have found it timed out (see root cause below).
+- *deepseek skips recall*: it grepped the empty repo and asked the user,
+  or invented an answer.
+
+**Root cause, from the tool traces, not the answers.** Haiku does run
+the stale check. It searches the right key (`QM_CACHE_TTL`) but without
+`--cwd`, so `fir sessions search` scans every store. That outlasts the
+bash tool's 10s default timeout, and the empty result reads as "no newer
+session". The `--cwd` search it did run used the question's words
+("invoice cache"), but the change turn says "lowered QM_CACHE_TTL to
+45s". Yes/no wording makes this worse, because the question carries the
+old value and the model searches for that.
+
+**Fix (shipped, recall §3a).** Search the bookmark's KEY, not the
+question's words. Keep `--cwd`, with the reason stated: without it the
+search can outlast the timeout and look like "no newer session". A yes/no
+question's value is the claim to check. Five lines in total.
+
+**Iterations, and why the grid mattered.**
+1. A longer first variant (per-part join step, prose stale check) went
+   38/40 at n=2.
+2. Adding a newer-sessions awk|rg command and a "not recorded only after
+   a per-part search" rule, then re-running at n=4, scored *below* the
+   baseline (0/8 strict). Traces showed the model ignored the added
+   commands and still hit the timeout.
+3. A clean-store replay (only the fixture sessions) ruled out store
+   contamination as the main cause: the baseline was still 7/16 on stale.
+
+The fluke in step 1 is the kind of result the grid exists to catch.
+
+**Result** (haiku, 4 runs per query, same day, same store, baseline =
+fir 1.87.2, part-level grader, abstention failures hand-checked):
+
+| P | set | join base→new | stale base→new | missing (hand) | ≥75% every part |
+|---|---|---|---|---|---|
+| P0 | A | 6/8 → 6/8 | 2/4 → **4/4** | 8/8 | no → yes |
+| P0 | B | 5/8 → 7/8 | 3/4 → **4/4** | 8/8 | no → yes |
+| P1 | A | 7/8 → 8/8 | 2/4 → 3/4 | 8/8 | no → yes |
+| P1 | B | 5/8 → 7/8 | 1/4 → 3/4 | 8/8 | no → yes |
+
+Stale goes from 8/16 to 14/16, including the yes/no cell (1/4 → 3/4).
+Both remaining misses are P1 runs that answered 300s ("probably yes"),
+the original failure mode. Scores are regex-graded. Every failure was
+checked by hand, and the two "missing" regex misses were correct
+abstentions. deepseek was not re-run with the fix, so these figures cover
+4 of the grid's 8 cells, all haiku.
+The lenient gate now holds in 4/4 haiku cells, up from 0/4. The strict
+"every run" gate still holds in 0/4. Joins went from 23/32 to 28/32
+without a targeted change, which is within noise. The missed join hop
+stays open: haiku searches only the part it is answering (port) and never
+runs a separate search for the other part (host). An explicit "split the
+question" step was read but not acted on (iteration 2).
+
+**Open.** (a) The join hop. (b) deepseek never loads the recall skill,
+so no skill text can fix it. It needs a recall-forcing prompt or a hook.
+(c) Eval hygiene: the eval store holds earlier eval sessions that quote
+the questions, and the local store is always searched as well. (d) A
+"read a small T1 whole" step would trivially pass these 3-turn fixtures,
+but its cost scales with bytes, not session count. It is untested.
+
 ## Open questions — with my position on each
 
 1. **Tool vs skill vs thin extension.** *Position: skill for v1.* AGENTS.md
