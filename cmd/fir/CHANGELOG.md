@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.87.4] - 2026-12-14
+
+### Changed
+- Model catalog regenerated: added `huggingface/deepseek-ai/DeepSeek-V4.1-Flash-1214` (+4 on aggregators); 29 models with changed pricing/limits.
+- `fir login` now says when secrets sit in `auth.json` and how to move them to the OS keychain (`fir auth storage keyring`). Default storage stays `file`: headless hosts often have no unlocked secret store.
+
 ## [1.87.3] - 2026-12-13
 
 ### Fixed
