@@ -96,7 +96,16 @@ func runLogin(providerID string, opts auth.LoginOptions) error {
 	} else {
 		fmt.Fprintf(os.Stderr, "Logged in to %s. Credentials saved.\n", provider.Name())
 	}
+	printStorageHint(agentDir)
 	return nil
+}
+
+// printStorageHint tells the user that secrets sit in auth.json and how to
+// move them into the OS secret store. It never probes the store.
+func printStorageHint(agentDir string) {
+	if mode, err := config.LoadAuthStorageMode(agentDir); err == nil && mode == config.AuthStorageFile {
+		fmt.Fprintln(os.Stderr, "Secrets are in auth.json (0600). To use the OS keychain: fir auth storage keyring")
+	}
 }
 
 // runLoginSubcommand implements the "fir login <provider>" subcommand.
