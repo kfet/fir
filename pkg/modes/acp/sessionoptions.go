@@ -205,6 +205,9 @@ func (pa *firAgent) sessionOptions(_ context.Context, params SessionOptionsReque
 		authStorage = auth.NewAuthStorage(filepath.Join(agentDir, "auth.json"))
 	}
 	reg := models.NewModelRegistry(authStorage, filepath.Join(agentDir, "models.json"))
+	// Same live model lists a new session reads first (its disk cache), but
+	// no fetch: session/options must stay cheap and side-effect free.
+	reg.LoadLiveCaches(filepath.Join(agentDir, "cache"))
 	settings := config.NewSettingsManager(params.Cwd, agentDir)
 	model, thinking := session.ResolveInitialConfig(reg, settings, transcript)
 	return SessionOptionsResponse{ConfigOptions: []SessionConfigOption{

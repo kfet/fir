@@ -212,3 +212,33 @@ func TestForkSession_LiveParent(t *testing.T) {
 		t.Error("parent file was modified")
 	}
 }
+
+// TestForkSession_AppliesInitialConfigOptions: session/fork takes initial
+// configOptions on top of the configuration the fork starts with, and
+// rejects malformed entries before forking.
+func TestForkSession_AppliesInitialConfigOptions(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	pa, cwd := newRehydrateAgent(t)
+	writeForkParent(t, pa.agentDir, cwd)
+	handler := rawMethodHandler(pa, newWriteNotifier(io.Discard))
+
+	params, _ := json.Marshal(map[string]any{"sessionId": "parent-uuid", "cwd": cwd, "mcpServers": []any{},
+		"configOptions": []any{map[string]any{"value": "x"}}})
+	if _, rerr := handler(context.Background(), "session/fork", params); rerr == nil {
+		t.Fatal("malformed configOptions accepted")
+	}
+	if len(pa.sessions) != 0 {
+		t.Fatal("fork created a session despite invalid params")
+	}
+
+	params, _ = json.Marshal(map[string]any{"sessionId": "parent-uuid", "cwd": cwd, "mcpServers": []any{},
+		"configOptions": []any{map[string]any{"configId": thinkingConfigID, "value": "minimal"}}})
+	resp, rerr := handler(context.Background(), "session/fork", params)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	cleanupChild(t, pa, resp.(map[string]any)["sessionId"].(string))
+	if th, _ := optionByID(configOptionsOf(t, resp), thinkingConfigID); th.CurrentValue != "minimal" {
+		t.Fatalf("fork thinking = %q, want minimal", th.CurrentValue)
+	}
+}

@@ -366,3 +366,62 @@ func TestStartLiveModelFetch_UsesListerForAPIKeyProvider(t *testing.T) {
 		t.Fatal("api-key provider should use the API-key lister; lister was not called")
 	}
 }
+
+// TestLoadLiveCaches_ReadsDiskOnly checks that LoadLiveCaches applies the
+// on-disk live lists (filtering built-ins, adding live-only models) for
+// API-key providers with a lister and for OAuth-authed providers, and calls
+// no lister.
+func TestLoadLiveCaches_ReadsDiskOnly(t *testing.T) {
+	const keyProv, oauthProv, bareProv = "loadcachekey", "loadcacheoauth", "loadcachebare"
+	lister := &recordingLister{}
+	RegisterModelLister(keyProv, lister)
+	t.Cleanup(func() { UnregisterModelLister(keyProv) })
+	for _, p := range []string{keyProv, oauthProv, bareProv} {
+		ai.RegisterModel(&ai.Model{ID: "keep", Provider: p, BaseURL: "https://example.invalid"})
+		ai.RegisterModel(&ai.Model{ID: "gone", Provider: p, BaseURL: "https://example.invalid"})
+		p := p
+		t.Cleanup(func() { ai.UnregisterProviderModels(p) })
+	}
+
+	authStore := auth.NewInMemoryAuthStorage(nil)
+	authStore.SetRuntimeApiKey(keyProv, "k")
+	authStore.SetRuntimeApiKey(bareProv, "k")
+	if err := authStore.Set(oauthProv, auth.AuthCredential{Type: auth.CredentialTypeOAuth, Access: "tok"}); err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := t.TempDir()
+	reg := NewModelRegistry(authStore, "")
+	live := []*ai.Model{{ID: "keep", Provider: keyProv}, {ID: "fresh", Provider: keyProv}}
+	reg.saveLiveCache(cacheDir, keyProv, []string{"keep", "fresh"}, live)
+	reg.saveLiveCache(cacheDir, oauthProv, []string{"keep"}, nil)
+	// No lister and no OAuth: the cache is ignored, like StartLiveModelFetch.
+	reg.saveLiveCache(cacheDir, bareProv, []string{"keep"}, nil)
+
+	reg = NewModelRegistry(authStore, "")
+	reg.LoadLiveCaches(cacheDir)
+	reg.LoadLiveCaches(cacheDir) // second call keeps the loaded states
+
+	got := map[string]bool{}
+	for _, m := range reg.GetAvailable() {
+		got[m.Provider+"/"+m.ID] = true
+	}
+	for id, want := range map[string]bool{
+		keyProv + "/keep": true, keyProv + "/gone": false, keyProv + "/fresh": true,
+		oauthProv + "/keep": true, oauthProv + "/gone": false,
+		bareProv + "/keep": true, bareProv + "/gone": true,
+	} {
+		if got[id] != want {
+			t.Errorf("%s available = %v, want %v", id, got[id], want)
+		}
+	}
+	if n := lister.called.Load(); n != 0 {
+		t.Fatalf("LoadLiveCaches called the lister %d time(s)", n)
+	}
+
+	// Missing cache dir: providers stay permissive.
+	reg = NewModelRegistry(authStore, "")
+	reg.LoadLiveCaches(t.TempDir())
+	if reg.Find(keyProv, "gone") == nil || !reg.isModelLive(keyProv, "gone") {
+		t.Fatal("no cache should leave the provider permissive")
+	}
+}

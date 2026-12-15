@@ -159,6 +159,43 @@ func (r *ModelRegistry) StartLiveModelFetch(ctx context.Context, cacheDir string
 	go r.startOAuthModelFetch(ctx, cacheDir, extReady)
 }
 
+// LoadLiveCaches fills the live model lists from the on-disk caches only,
+// without starting any fetch. It covers the providers StartLiveModelFetch
+// covers (API-key providers with a lister, and OAuth providers), so a
+// registry built for a read-only snapshot (ACP session/options) lists the
+// same models a freshly started session does. Missing or stale caches leave
+// the provider permissive, as before a fetch completes.
+func (r *ModelRegistry) LoadLiveCaches(cacheDir string) {
+	r.mu.RLock()
+	providers := r.getProvidersWithAuth()
+	r.mu.RUnlock()
+	for _, oauthProvider := range r.authStorage.GetOAuthProviders() {
+		providers = append(providers, oauthProvider.ID())
+	}
+	for _, provider := range providers {
+		cred := r.authStorage.Get(provider)
+		oauth := cred != nil && cred.Type == auth.CredentialTypeOAuth
+		if !oauth && GetModelLister(provider) == nil {
+			continue
+		}
+		r.liveModelsMu.RLock()
+		_, already := r.liveModels[provider]
+		r.liveModelsMu.RUnlock()
+		if already {
+			continue
+		}
+		ids, cached, ok := r.loadLiveCache(cacheDir, provider)
+		if !ok {
+			continue
+		}
+		state := newLiveModelState()
+		state.set(ids, cached)
+		r.liveModelsMu.Lock()
+		r.liveModels[provider] = state
+		r.liveModelsMu.Unlock()
+	}
+}
+
 // startOAuthModelFetch waits for extensions to be ready, then fetches live
 // model lists for all OAuth providers.
 func (r *ModelRegistry) startOAuthModelFetch(ctx context.Context, cacheDir string, extReady <-chan struct{}) {

@@ -363,6 +363,12 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			if spErr != nil {
 				return nil, acpsdk.NewInvalidParams(map[string]any{"error": spErr.Error()})
 			}
+			// Unstable session/fork accepts initial configOptions too, on
+			// top of the configuration the fork would start with.
+			initOpts, ioErr := parseInitialConfigOptions(params)
+			if ioErr != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": ioErr.Error()})
+			}
 			childID, entry, err := pa.forkSessionLocal(ctx, p)
 			if err != nil {
 				firlog.Error("acp dispatch: session/fork failed", "err", err, "sessionId", p.SessionId)
@@ -371,6 +377,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			if spPresent {
 				pa.applySystemPrompt(childID, spText)
 			}
+			applyInitialConfigOptions(childID, entry, initOpts)
 			respMap := map[string]any{
 				"sessionId":     childID,
 				"configOptions": buildConfigOptions(entry),

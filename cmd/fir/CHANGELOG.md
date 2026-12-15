@@ -4,6 +4,7 @@
 
 ### Added
 - ACP session options (stabilized, capability `sessionCapabilities.options`): `session/options` returns the config options a session would start with — for a new session or an existing `sessionId` (`-32002` if unknown) — without creating, resuming or changing a session. `session/new`, `session/load` and `session/resume` accept initial values in `configOptions`, applied in order; unknown ids and disallowed values are ignored, malformed entries and duplicate ids fail with `-32602`.
+- `session/options` reads the on-disk live model lists (no fetch), so it lists the same models a new session does. Unstable `session/fork` also accepts initial `configOptions`, applied on top of the forked configuration.
 
 ### Changed
 - ACP config options list the model before the thinking level (the levels on offer depend on the model), and the model option is sorted like the legacy `models` list instead of varying per call.

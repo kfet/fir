@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 
@@ -355,5 +356,63 @@ func TestSessionSetup_RejectsMalformedConfigOptionsBeforeCreating(t *testing.T) 
 	}
 	if len(pa.sessions) != 0 {
 		t.Fatalf("rejected setup left %d sessions", len(pa.sessions))
+	}
+}
+
+// TestSessionOptions_UsesLiveModelCache checks model parity with session/new
+// when a live model cache exists: session/options reads it (without
+// fetching), so a live-only model a new session lists is listed too.
+func TestSessionOptions_UsesLiveModelCache(t *testing.T) {
+	pa, cwd, handler := newOptionsAgent(t)
+	ctx := context.Background()
+
+	reg := models.NewModelRegistry(auth.NewAuthStorage(filepath.Join(pa.agentDir, "auth.json")), filepath.Join(pa.agentDir, "models.json"))
+	var ids []string
+	for _, m := range reg.GetAvailable() {
+		if m.Provider == "anthropic" {
+			ids = append(ids, m.ID)
+		}
+	}
+	if len(ids) == 0 {
+		t.Skip("no anthropic models")
+	}
+	const liveOnly = "claude-live-only-test"
+	ids = append(ids, liveOnly)
+	cache, _ := json.Marshal(map[string]any{
+		"fetchedAt": time.Now(),
+		"ids":       ids,
+		"models":    []map[string]any{{"id": liveOnly, "name": "Live Only", "provider": "anthropic", "api": "anthropic-messages"}},
+	})
+	cacheDir := filepath.Join(pa.agentDir, "cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, "live-models-v2-anthropic.json"), cache, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	params, _ := json.Marshal(map[string]any{"cwd": cwd})
+	resp, rerr := handler(ctx, acpsdk.AgentMethodSessionOptions, params)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	before := configOptionsOf(t, resp)
+	m, _ := optionByID(before, modelConfigID)
+	found := false
+	for _, o := range m.Options {
+		found = found || o.Value == "anthropic/"+liveOnly
+	}
+	if !found {
+		t.Fatalf("session/options did not list the cached live-only model: %+v", m.Options)
+	}
+
+	params, _ = json.Marshal(map[string]any{"cwd": cwd, "mcpServers": []any{}})
+	resp, rerr = handler(ctx, "session/new", params)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	cleanupChild(t, pa, resp.(map[string]any)["sessionId"].(string))
+	if after := configOptionsOf(t, resp); !reflect.DeepEqual(before, after) {
+		t.Fatalf("session/options %+v != session/new %+v", before, after)
 	}
 }
