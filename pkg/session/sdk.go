@@ -157,74 +157,7 @@ func CreateAgentSession(ctx context.Context, opts CreateAgentSessionOptions) (*C
 	existingSession := sessionStore.BuildSessionContext()
 	hasExistingSession := len(existingSession.Messages) > 0
 
-	// Resolve model
-	model := opts.Model
-	var modelFallbackMessage string
-
-	if model == nil && hasExistingSession && existingSession.Model != nil {
-		restored := modelRegistry.Find(existingSession.Model.Provider, existingSession.Model.ModelID)
-		// Use HasConfiguredAuth (not GetApiKey != "") so OAuth-authenticated
-		// providers (e.g. Anthropic via /login) count as restorable. Otherwise
-		// every -c restore of an OAuth model spuriously falls back, often to the
-		// very same model: "Could not restore X. Using X."
-		if restored != nil && modelRegistry.HasConfiguredAuth(restored) {
-			model = restored
-		}
-		if model == nil {
-			modelFallbackMessage = fmt.Sprintf("Could not restore model %s/%s",
-				existingSession.Model.Provider, existingSession.Model.ModelID)
-		}
-	}
-
-	if model == nil {
-		result := models.FindInitialModel(models.FindInitialModelOptions{
-			IsContinuing:         hasExistingSession,
-			DefaultProvider:      settingsManager.GetDefaultProvider(),
-			DefaultModelID:       settingsManager.GetDefaultModel(),
-			DefaultThinkingLevel: settingsManager.GetDefaultThinkingLevel(),
-			ModelRegistry:        modelRegistry,
-		})
-		model = result.Model
-		if model == nil {
-			if modelFallbackMessage == "" {
-				modelFallbackMessage = "No models available. Use /login or set an API key environment variable."
-			}
-		} else if modelFallbackMessage != "" {
-			// If we fell back to the exact same model that was recorded, the
-			// warning is meaningless noise — suppress it.
-			if existingSession.Model != nil &&
-				model.Provider == existingSession.Model.Provider &&
-				model.ID == existingSession.Model.ModelID {
-				modelFallbackMessage = ""
-			} else {
-				modelFallbackMessage += fmt.Sprintf(". Using %s/%s", model.Provider, model.ID)
-			}
-		}
-	}
-
-	// Resolve thinking level
-	thinkingLevel := opts.ThinkingLevel
-	if thinkingLevel == "" && hasExistingSession {
-		if existingSession.ThinkingLevel != "" {
-			thinkingLevel = existingSession.ThinkingLevel
-		} else {
-			tl := settingsManager.GetDefaultThinkingLevel()
-			if tl == "" {
-				tl = string(config.DefaultThinkingLevel)
-			}
-			thinkingLevel = tl
-		}
-	}
-	if thinkingLevel == "" {
-		tl := settingsManager.GetDefaultThinkingLevel()
-		if tl == "" {
-			tl = string(config.DefaultThinkingLevel)
-		}
-		thinkingLevel = tl
-	}
-	if model == nil || !model.Reasoning {
-		thinkingLevel = "off"
-	}
+	model, thinkingLevel, modelFallbackMessage := resolveStartConfig(modelRegistry, settingsManager, existingSession, hasExistingSession, opts.Model, opts.ThinkingLevel)
 
 	// Resolve tools
 	agentTools := opts.Tools

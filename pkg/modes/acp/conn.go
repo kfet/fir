@@ -109,6 +109,8 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 					"systemPrompt": systemPromptCapability(),
 					// session/set_title (ACP v1 session titles).
 					"title": map[string]any{},
+					// session/options + configOptions on setup (sessionoptions.go).
+					"options": map[string]any{},
 				}
 				// fir extension: session/prompt responses carry _meta.leafId,
 				// the turn's leaf entry, accepted as session/fork _meta.at.
@@ -178,6 +180,10 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			if spErr != nil {
 				return nil, acpsdk.NewInvalidParams(map[string]any{"error": spErr.Error()})
 			}
+			initOpts, ioErr := parseInitialConfigOptions(params)
+			if ioErr != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": ioErr.Error()})
+			}
 			resp, err := pa.NewSession(ctx, p)
 			if err != nil {
 				firlog.Error("acp dispatch: session/new failed", "err", err, "cwd", p.Cwd)
@@ -201,6 +207,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			entry, ok := pa.sessions[string(resp.SessionId)]
 			pa.mu.Unlock()
 			if ok {
+				applyInitialConfigOptions(string(resp.SessionId), entry, initOpts)
 				respMap["configOptions"] = buildConfigOptions(entry)
 				if m := entry.session.Model(); m != nil {
 					respMap["models"] = BuildModelState(entry.modelRegistry, m)
@@ -299,6 +306,17 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			}
 			return resp, nil
 
+		case acpsdk.AgentMethodSessionOptions:
+			var p SessionOptionsRequest
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+			}
+			resp, err := pa.sessionOptions(ctx, p)
+			if err != nil {
+				return nil, toReqErr(err)
+			}
+			return resp, nil
+
 		case "session/set_title":
 			var p acpsdk.UnstableSetSessionTitleRequest
 			if err := json.Unmarshal(params, &p); err != nil {
@@ -385,6 +403,10 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			if spErr != nil {
 				return nil, acpsdk.NewInvalidParams(map[string]any{"error": spErr.Error()})
 			}
+			initOpts, ioErr := parseInitialConfigOptions(params)
+			if ioErr != nil {
+				return nil, acpsdk.NewInvalidParams(map[string]any{"error": ioErr.Error()})
+			}
 			resp, err := pa.resumeSessionLocal(ctx, p)
 			if err != nil {
 				firlog.Error("acp dispatch: "+method+" failed", "err", err, "sessionId", p.SessionId, "cwd", p.Cwd)
@@ -413,6 +435,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			entry, ok := pa.sessions[sid]
 			pa.mu.Unlock()
 			if ok {
+				applyInitialConfigOptions(sid, entry, initOpts)
 				respMap["configOptions"] = buildConfigOptions(entry)
 				if m := entry.session.Model(); m != nil {
 					respMap["models"] = BuildModelState(entry.modelRegistry, m)
