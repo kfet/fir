@@ -5,6 +5,7 @@ package ai
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -118,6 +119,20 @@ func TestGetModels(t *testing.T) {
 		}
 		if m.Name == "" {
 			t.Error("expected non-empty Name")
+		}
+	}
+}
+
+// GetProviders and GetModels iterate maps; callers (the ACP model option
+// list, FindInitialModel's fallback) need a stable order across calls.
+func TestGetProvidersAndModels_Sorted(t *testing.T) {
+	if p := GetProviders(); !slices.IsSorted(p) {
+		t.Errorf("GetProviders not sorted: %v", p)
+	}
+	for _, p := range GetProviders() {
+		ms := GetModels(p)
+		if !slices.IsSortedFunc(ms, func(a, b *Model) int { return strings.Compare(a.ID, b.ID) }) {
+			t.Errorf("GetModels(%s) not sorted by ID", p)
 		}
 	}
 }

@@ -9,6 +9,10 @@
 ### Changed
 - ACP config options list the model before the thinking level (the levels on offer depend on the model), and the model option is sorted like the legacy `models` list instead of varying per call.
 
+### Fixed
+- `ai.GetProviders` and `ai.GetModels` return a stable sorted order instead of map order, so the ACP model option list and the initial-model fallback no longer change between calls.
+- ACP lookup of a session by id (`session/options`, `session/load`/`resume`) no longer creates an empty session directory for the cwd when the id is unknown.
+
 ## [1.87.4] - 2026-12-14
 
 ### Changed

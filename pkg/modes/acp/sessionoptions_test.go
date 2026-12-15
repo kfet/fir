@@ -205,6 +205,9 @@ func TestSessionOptions_UnknownSessionIsResourceNotFound(t *testing.T) {
 	if len(pa.sessions) != 0 {
 		t.Fatal("unknown sessionId created a session")
 	}
+	if _, err := os.Stat(store.SessionDirForCwd(pa.agentDir, cwd)); !os.IsNotExist(err) {
+		t.Fatalf("unknown sessionId created the session dir (stat err %v)", err)
+	}
 }
 
 // writeOptionsTranscript writes a transcript whose model and thinking level
