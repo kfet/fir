@@ -460,8 +460,11 @@ credentials). The nearest working ids are `openrouter/z-ai/glm-5.3` and
 | haiku-5.5 | 31 → 30 | 14 → 14 | 3 → 2 of 4 cells |
 | glm-5.3 | 32 → 32 | 16 → 16 | 4 → 4 of 4 |
 | kimi-k3.1-pro | 32 → 32 | 16 → 16 | 4 → 4 of 4 |
+| qwen4-35b-a3b* | 32 → 32 | 15 → 16 | 4 → 4 of 4 |
 
-The strict join gate holds in **10 of 12 cells** after the change (11 of 12 before). The haiku target of 4/4 cells was not met. Stale holds 16/16 on glm and kimi
+*Added a day later (base 1.88.1 vs shipped 1.88.2, same store): `openrouter/qwen/qwen4-35b-a3b` ran first try via `fir -p`. It loaded the recall skill in 159/160 runs; its one stale miss is the run that skipped the skill. Its missing-question regex misses (5 base, 7 new) were all abstentions, checked by hand.
+
+The strict join gate holds in **10 of 12 cells** after the change (11 of 12 before); **14 of 16** with qwen (15 of 16 before). The haiku target of 4/4 cells was not met. Stale holds 16/16 on glm and kimi
 but 14/16 on haiku in both arms. The new haiku join misses (P0 B1, P1 Q2)
 are a different mode: one single-term search (`port`, `migrat`) that
 never names the host part, so no note fires. Every cell fails at most 1
