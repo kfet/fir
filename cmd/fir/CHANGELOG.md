@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
+## [1.88.2] - 2026-12-15
+
 ### Changed
+- Model catalog regenerated: added `github-copilot/kimi-k3.1-pro` (+1 on aggregators); 8 models with changed pricing/limits.
 - `fir sessions search` notes on stderr which top-level alternatives of the pattern had no hit (or that nothing matched), and that `--kind bookmark` left transcripts unsearched, so recall sees the part of a multi-part answer it is still missing.
 
 ## [1.88.1] - 2026-12-15
