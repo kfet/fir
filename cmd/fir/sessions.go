@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +38,8 @@ object per line):
   search  store  kind  id  path:line  snippet
 search is a Go regexp over bookmarks first, then transcripts, newest first
 (ctx-* logs excluded). Transcripts are large: --kind bookmark is fast, a
-full transcript scan of a big archive takes tens of seconds.`
+full transcript scan of a big archive takes tens of seconds. When a
+top-level alternative of PATTERN ('a|b') has no hit, stderr names it.`
 
 // runSessions implements the "fir sessions" subcommand.
 func runSessions() error {
@@ -219,6 +221,7 @@ type searchHit struct {
 	Path    string `json:"path"`
 	Line    int    `json:"line"`
 	Snippet string `json:"snippet"`
+	alts    []bool // tally record (Line 0): alternatives matched in the file
 }
 
 func runSessionsSearch(args []string, w io.Writer) error {
@@ -268,21 +271,135 @@ func runSessionsSearch(args []string, w io.Writer) error {
 		return err
 	}
 	files := collectSearchFiles(cwd, *storeFlag, *kind, cutoff)
+	var alts []*regexp.Regexp
+	flags, body := leadingFlags(pattern)
+	if parts := splitAlternatives(body); len(parts) > 1 {
+		for _, p := range parts {
+			p = flags + p
+			a, err := regexp.Compile(p)
+			if err != nil {
+				alts = nil
+				break
+			}
+			alts = append(alts, a)
+		}
+	}
+	seen := make([]bool, len(alts))
 
 	bw := bufio.NewWriter(w)
 	defer bw.Flush()
 	enc := json.NewEncoder(bw)
 	n := 0
-	searchFiles(files, re, *perFile, func(h searchHit) bool {
+	stopped := false
+	searchFiles(files, re, alts, *perFile, func(h searchHit) bool {
+		if h.Line == 0 { // per-file alternative tally, not a hit
+			for i, ok := range h.alts {
+				seen[i] = seen[i] || ok
+			}
+			return true
+		}
 		if *asJSON {
 			_ = enc.Encode(h)
 		} else {
 			fmt.Fprintf(bw, "%s\t%s\t%s\t%s:%d\t%s\n", h.Store, h.Kind, h.ID, h.Path, h.Line, h.Snippet)
 		}
 		n++
-		return *limit <= 0 || n < *limit
+		stopped = *limit > 0 && n >= *limit
+		return !stopped
 	})
+	bw.Flush()
+	if note := searchCoverage(rest[0], files, n, alts, seen, *kind, stopped); note != "" {
+		fmt.Fprintln(sessionsStderr, note)
+	}
 	return nil
+}
+
+// sessionsStderr receives search coverage notes; tests swap it.
+var sessionsStderr io.Writer = os.Stderr
+
+// searchCoverage says what a search did not find, so a reader with one
+// part of an answer sees which other part is still missing and where it
+// has not looked yet. Empty when every alternative matched.
+func searchCoverage(pattern string, files []searchFile, n int, alts []*regexp.Regexp, seen []bool, kind string, stopped bool) string {
+	var missing []string
+	if n == 0 {
+		missing = []string{strings.TrimPrefix(pattern, "(?i)")}
+	} else {
+		_, body := leadingFlags(pattern)
+		parts := splitAlternatives(body)
+		for i, ok := range seen {
+			if !ok {
+				missing = append(missing, parts[i])
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	var nb, nt int
+	for _, f := range files {
+		if f.kind == "bookmark" {
+			nb++
+		} else {
+			nt++
+		}
+	}
+	note := fmt.Sprintf("no hit for %s in %d bookmark and %d transcript files", strings.Join(quoteAll(missing), ", "), nb, nt)
+	if stopped {
+		note += " (--limit reached; later files not searched)"
+	}
+	if kind == "bookmark" {
+		note += "; transcripts not searched: rerun without --kind to search them"
+	}
+	return note
+}
+
+func quoteAll(ss []string) []string {
+	out := make([]string, len(ss))
+	for i, s := range ss {
+		out[i] = strconv.Quote(s)
+	}
+	return out
+}
+
+var flagsRe = regexp.MustCompile(`^\(\?[a-zA-Z]+\)`)
+
+// leadingFlags splits a leading flag group like "(?i)" off p, so it can be
+// reapplied to each alternative.
+func leadingFlags(p string) (flags, rest string) {
+	f := flagsRe.FindString(p)
+	return f, p[len(f):]
+}
+
+// splitAlternatives splits a regexp at its top-level '|' (outside groups,
+// classes and escapes): 'a|b(c|d)' -> [a, b(c|d)].
+func splitAlternatives(p string) []string {
+	var parts []string
+	depth, start, class := 0, 0, false
+	for i := 0; i < len(p); i++ {
+		switch c := p[i]; {
+		case c == '\\':
+			i++
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+			if i+1 < len(p) && p[i+1] == '^' {
+				i++
+			}
+			if i+1 < len(p) && p[i+1] == ']' {
+				i++
+			}
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == '|' && depth == 0:
+			parts = append(parts, p[start:i])
+			start = i + 1
+		}
+	}
+	return append(parts, p[start:])
 }
 
 // collectSearchFiles lists bookmarks then transcripts across the stores,
@@ -353,7 +470,7 @@ func collectSearchFiles(cwd, label, kind string, cutoff time.Time) []searchFile 
 
 // searchFiles greps files in parallel but reports hits in file order; emit
 // returning false stops the search.
-func searchFiles(files []searchFile, re *regexp.Regexp, perFile int, emit func(searchHit) bool) {
+func searchFiles(files []searchFile, re *regexp.Regexp, alts []*regexp.Regexp, perFile int, emit func(searchHit) bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	results := make([]chan []searchHit, len(files))
@@ -367,7 +484,7 @@ func searchFiles(files []searchFile, re *regexp.Regexp, perFile int, emit func(s
 		go func() {
 			defer wg.Done()
 			for i := range work {
-				results[i] <- grepFile(ctx, files[i], re, perFile)
+				results[i] <- grepFile(ctx, files[i], re, alts, perFile)
 			}
 		}()
 	}
@@ -394,7 +511,7 @@ func searchFiles(files []searchFile, re *regexp.Regexp, perFile int, emit func(s
 	}
 }
 
-func grepFile(ctx context.Context, f searchFile, re *regexp.Regexp, perFile int) []searchHit {
+func grepFile(ctx context.Context, f searchFile, re *regexp.Regexp, alts []*regexp.Regexp, perFile int) []searchHit {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -405,21 +522,37 @@ func grepFile(ctx context.Context, f searchFile, re *regexp.Regexp, perFile int)
 	defer fh.Close()
 	r := bufio.NewReaderSize(fh, 1<<16)
 	var hits []searchHit
+	// Tally which alternatives match anywhere in the file, past the
+	// per-file cap, so the coverage note never blames the cap.
+	seen, unseen := make([]bool, len(alts)), len(alts)
+	done := func() []searchHit {
+		if len(alts) > 0 {
+			hits = append(hits, searchHit{alts: seen})
+		}
+		return hits
+	}
 	for line := 1; ; line++ {
 		b, err := r.ReadBytes('\n')
 		if len(b) > 0 {
 			if loc := re.FindIndex(b); loc != nil {
-				hits = append(hits, searchHit{
-					Store: f.store, Kind: f.kind, ID: f.id, Path: f.path, Line: line,
-					Snippet: snippet(b, loc[0], loc[1]),
-				})
-				if perFile > 0 && len(hits) >= perFile {
-					return hits
+				for i, a := range alts {
+					if !seen[i] && a.Match(b) {
+						seen[i] = true
+						unseen--
+					}
+				}
+				if perFile <= 0 || len(hits) < perFile {
+					hits = append(hits, searchHit{
+						Store: f.store, Kind: f.kind, ID: f.id, Path: f.path, Line: line,
+						Snippet: snippet(b, loc[0], loc[1]),
+					})
+				} else if unseen == 0 {
+					return done()
 				}
 			}
 		}
 		if err != nil || (line%1000 == 0 && ctx.Err() != nil) {
-			return hits
+			return done()
 		}
 	}
 }

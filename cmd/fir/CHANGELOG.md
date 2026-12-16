@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- `fir sessions search` notes on stderr which top-level alternatives of the pattern had no hit (or that nothing matched), and that `--kind bookmark` left transcripts unsearched, so recall sees the part of a multi-part answer it is still missing.
+
 ## [1.88.1] - 2026-12-15
 
 ### Changed

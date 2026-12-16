@@ -436,6 +436,51 @@ the questions, and the local store is always searched as well. (d) A
 "read a small T1 whole" step would trivially pass these 3-turn fixtures,
 but its cost scales with bytes, not session count. It is untested.
 
+**Join hop, third pass** (base = fir 1.88.1; 3 models × P0/P1 × A/B,
+4 runs per query, same day and store, max 4 fir processes).
+Traces of the P1 B2 fails: haiku runs `--kind bookmark` over
+`migrat|zeta2`, gets the host bookmark, and never learns that nothing
+matched `migrat` and that transcripts went unsearched. It also writes
+AND-patterns (`migrat.*zeta2`) that match nothing.
+Shipped: a CLI change, not prose. When a top-level alternative has no
+hit (or nothing matched), `fir sessions search` prints to stderr, for example
+`no hit for "migrat" in 3 bookmark and 0 transcript files; transcripts not
+searched: rerun without --kind to search them`. P1 B2 went 6/8 → 8/8
+(the grid's 4 runs plus a 4-run pilot).
+
+*Model swap.* deepseek never loaded the skill (above), so it measured
+the prompt, not the skill. It is replaced by GLM-5.3 and Kimi-K3.1. The
+requested `amazon-bedrock/global.zai.glm-5.3` and
+`…global.moonshotai.kimi-k3.1` fail via `fir -p` here (no AWS
+credentials). The nearest working ids are `openrouter/z-ai/glm-5.3` and
+`openrouter/moonshotai/kimi-k3.1-pro`. Both loaded the recall skill in 160/160 runs.
+
+| model | join base→new (32 each) | stale base→new (16) | strict join gate base→new |
+|---|---|---|---|
+| haiku-5.5 | 31 → 30 | 14 → 14 | 3 → 2 of 4 cells |
+| glm-5.3 | 32 → 32 | 16 → 16 | 4 → 4 of 4 |
+| kimi-k3.1-pro | 32 → 32 | 16 → 16 | 4 → 4 of 4 |
+
+The strict join gate holds in **10 of 12 cells** after the change (11 of 12 before). The haiku target of 4/4 cells was not met. Stale holds 16/16 on glm and kimi
+but 14/16 on haiku in both arms. The new haiku join misses (P0 B1, P1 Q2)
+are a different mode: one single-term search (`port`, `migrat`) that
+never names the host part, so no note fires. Every cell fails at most 1
+run in 8, which is within run-to-run spread at n=8. Missing-question regex misses (glm, kimi,
+haiku) were all abstentions, checked by hand: no fabricated engine,
+CI provider or owner.
+Haiku stale misses cite a real local dev session that reconfirms 300s,
+so that is store contamination.
+
+Tried and dropped: step 2a listing *every* T1 bookmark note, not just
+`orient:`. Joins were 31/32 on the contaminated store and 30/32 on a clean local store
+(`FIR_AGENT_DIR` with an empty `sessions/`; base 31/32 there). P1 B stale fell to 2/4 in both. The
+300s TTL note probably anchors the yes/no wording, and haiku skipped step 2a
+in the failing traces anyway. Data: `~/work/robust/{g,c2}_{base,new*}`.
+
+**Open.** (a) Haiku single-term searches that skip a part entirely. No
+skill text has made haiku build the all-parts alternation reliably.
+(b) Eval hygiene (contamination, (c) above) now limits the stale gate.
+
 ## Open questions — with my position on each
 
 1. **Tool vs skill vs thin extension.** *Position: skill for v1.* AGENTS.md

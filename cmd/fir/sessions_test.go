@@ -152,3 +152,43 @@ func TestSnippet(t *testing.T) {
 		t.Errorf("match at byte %d, want <= 40: %q", i, s)
 	}
 }
+
+func TestSplitAlternatives(t *testing.T) {
+	got := splitAlternatives(`a|b(c|d)|[|x]|e\|f|[^]|]`)
+	want := []string{"a", "b(c|d)", "[|x]", `e\|f`, "[^]|]"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("split = %q, want %q", got, want)
+	}
+}
+
+func TestSessionsSearchCoverage(t *testing.T) {
+	local, _ := sessionsFixture(t)
+	var errBuf bytes.Buffer
+	sessionsStderr = &errBuf
+	t.Cleanup(func() { sessionsStderr = os.Stderr })
+	note := func(args ...string) string {
+		errBuf.Reset()
+		runSessionsOut(t, args...)
+		return errBuf.String()
+	}
+	if s := note("search", "-i", "needle|older"); s != "" {
+		t.Errorf("all parts hit, want no note: %q", s)
+	}
+	s := note("search", "-i", "--kind", "bookmark", "needle|older")
+	if !strings.Contains(s, `no hit for "older"`) || !strings.Contains(s, "rerun without --kind") || strings.Contains(s, `"needle"`) {
+		t.Errorf("bookmark-only note = %q", s)
+	}
+	// Inline flags apply to every alternative.
+	if s := note("search", "(?i)needle|OLDER"); s != "" {
+		t.Errorf("inline (?i), want no note: %q", s)
+	}
+	// An alternative past the per-file cap still counts as found.
+	dir := store.SessionDirForRoot(local, "/p")
+	os.WriteFile(filepath.Join(dir, "bookmarks-capped.jsonl"), []byte("alpha\nalpha\nbeta\n"), 0o644)
+	if s := note("search", "--kind", "bookmark", "--per-file", "1", "alpha|beta"); s != "" {
+		t.Errorf("per-file cap hid an alternative: %q", s)
+	}
+	if s := note("search", "absent.*thing"); !strings.Contains(s, `no hit for "absent.*thing" in 2 bookmark and 2 transcript files`) {
+		t.Errorf("zero-hit note = %q", s)
+	}
+}
