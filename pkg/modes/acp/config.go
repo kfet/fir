@@ -70,7 +70,9 @@ func buildThinkingConfigOptionFromAccessor(s thinkingAccessor) SessionConfigOpti
 
 // buildModelConfigOption creates a SessionConfigOption for the model selector.
 func buildModelConfigOption(reg *models.ModelRegistry, currentModel *ai.Model) SessionConfigOption {
-	available := reg.GetAvailable()
+	// Sorted like BuildModelState: GetAvailable's order varies per call, and
+	// session/options must list what session/new lists, in the same order.
+	available := models.SortModels(reg.GetAvailable(), nil)
 	options := make([]SessionConfigSelectOption, 0, len(available))
 	for _, m := range available {
 		value := fmt.Sprintf("%s/%s", m.Provider, m.ID)
@@ -100,12 +102,14 @@ func buildModelConfigOption(reg *models.ModelRegistry, currentModel *ai.Model) S
 
 // buildConfigOptions returns all session config options for the given session.
 func buildConfigOptions(entry *firSession) []SessionConfigOption {
+	// The model comes first: the thinking levels on offer depend on it, and
+	// clients send initial values in this order (session options).
 	var opts []SessionConfigOption
-	opts = append(opts, buildThinkingConfigOptionFromAccessor(entry.getThinkingAccessor()))
 	// Model config only if we have a real session with model registry.
 	if entry.session != nil && entry.modelRegistry != nil {
 		opts = append(opts, buildModelConfigOption(entry.modelRegistry, entry.session.Model()))
 	}
+	opts = append(opts, buildThinkingConfigOptionFromAccessor(entry.getThinkingAccessor()))
 	return opts
 }
 

@@ -1195,7 +1195,7 @@ func resolveSessionByUUID(uuid, agentDir, cwd string) string {
 	// First check the cwd-specific session directory for each agent dir.
 	if cwd != "" {
 		for _, d := range dirs {
-			sessionDir := store.DefaultSessionDir(d, cwd)
+			sessionDir := store.SessionDirForCwd(d, cwd)
 			if path := findSessionFileByUUID(sessionDir, uuid); path != "" {
 				return path
 			}

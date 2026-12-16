@@ -1397,12 +1397,18 @@ def _self_host_available() -> bool:
 
     It should always — but it needs an `ssh` binary to ask `ssh -G`, and a
     container with no ssh client installed would otherwise fail rather than
-    skip.
+    skip. The local transport also runs the user's login shell, so an account
+    whose passwd shell refuses to run (nologin) skips too.
     """
     try:
-        return remote._is_self("localhost")[0]
-    except OSError:
+        if not remote._is_self("localhost")[0]:
+            return False
+        probe = subprocess.run(
+            [remote._login_shell(), "-c", "true"], capture_output=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired):
         return False
+    return probe.returncode == 0
 
 
 class TestSelfHostIdentity(unittest.TestCase):
@@ -1814,7 +1820,7 @@ class TestRhostsSelfMarking(unittest.TestCase):
         self.assertNotIn("self", hosts[2])
 
 
-@unittest.skipUnless(_self_host_available(), "ssh -G unavailable; cannot resolve localhost")
+@unittest.skipUnless(_self_host_available(), "ssh -G unavailable or login shell unusable")
 class TestSelfHostIntegration(unittest.TestCase):
     """The real local transport, end to end. Needs no sshd at all."""
 

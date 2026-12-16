@@ -2009,3 +2009,18 @@ func listRoots(roots []string) []SessionListInfo {
 
 	return all
 }
+
+// ReadSessionContext builds the context at the leaf of the transcript at
+// path without opening, locking or repairing it. ok is false when the file
+// is missing or has no session header.
+func ReadSessionContext(path string) (SessionContext, bool) {
+	header, entries := loadEntriesFromFile(path)
+	if header == nil {
+		return SessionContext{}, false
+	}
+	leaf := ""
+	if n := len(entries); n > 0 {
+		leaf = entries[n-1].ID
+	}
+	return BuildSessionContextFromEntries(entries, leaf, nil), true
+}

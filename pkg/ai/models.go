@@ -3,6 +3,7 @@
 package ai
 
 import (
+	"slices"
 	"strings"
 	"sync"
 )
@@ -81,6 +82,7 @@ func GetProviders() []Provider {
 	for p := range modelRegistry {
 		providers = append(providers, p)
 	}
+	slices.Sort(providers)
 	return providers
 }
 
@@ -97,6 +99,7 @@ func GetModels(provider Provider) []*Model {
 	for _, m := range providerModels {
 		models = append(models, m)
 	}
+	slices.SortFunc(models, func(a, b *Model) int { return strings.Compare(a.ID, b.ID) })
 	return models
 }
 
