@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.88.1] - 2026-12-15
+
+### Changed
+- Model catalog regenerated: added `cerebras/inkling-2-small`, 4 `huggingface/CohereLabs/c4ai-command-*` models, `opencode-go/deepseek-v4.1-flash-fast`, `opencode/deepseek-v4.1-flash-fast` (+3 on aggregators); 1 aggregator model removed; 37 models with changed pricing/limits.
+
 ### Fixed
 - recall skill: search each repo/worktree dir's sessions with `--cwd` (uncapped, bookmarks and transcripts) so other repos' hits no longer crowd them out; `fir sessions search` snippets keep the match near the front.
 
