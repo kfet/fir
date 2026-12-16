@@ -83,7 +83,13 @@ func parseInitialConfigOptions(params json.RawMessage) ([]initialConfigOption, e
 			return nil, fmt.Errorf("configOptions: duplicate configId %q", *e.ConfigId)
 		}
 		seen[*e.ConfigId] = true
+		if string(bytes.TrimSpace(e.Value)) == "null" {
+			return nil, fmt.Errorf("configOptions[%d]: value is required", i)
+		}
 		entry := initialConfigOption{ConfigId: *e.ConfigId}
+		if e.Type != nil && *e.Type != "id" && *e.Type != "boolean" {
+			return nil, fmt.Errorf("configOptions[%d]: unknown type %q", i, *e.Type)
+		}
 		if e.Type != nil && *e.Type == "boolean" {
 			var b bool
 			if err := json.Unmarshal(e.Value, &b); err != nil {
