@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- recall skill: search each repo/worktree dir's sessions with `--cwd` (uncapped, bookmarks and transcripts) so other repos' hits no longer crowd them out; `fir sessions search` snippets keep the match near the front.
+
 ## [1.88.0] - 2026-12-15
 
 ### Added

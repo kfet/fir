@@ -34,7 +34,8 @@ Skip your own session id.
 REPO=${HERE%/.git}
 [ -n "$HERE" ] && awk -F'\t' -v r="$REPO" '$6==r || index($6, r"/")==1 || index($6, r"-wt-")==1' $R/cands.tsv > $R/t1.tsv || : > $R/t1.tsv
 wc -l < $R/t1.tsv
-cut -f5 $R/t1.tsv | xargs -r -d '\n' -n1 dirname | sort -u > $R/t1dirs   # T1 project dirs, all stores
+cut -f6 $R/t1.tsv | sort -u > $R/t1cwds   # repo + worktree dirs
+t1() { while read -r d; do fir sessions search "$@" --cwd "$d"; done < $R/t1cwds; }   # search T1 only
 ```
 
 ## 2. Search bookmarks first — `orient:` notes before anything else
@@ -45,11 +46,17 @@ scan of a large archive takes tens of seconds, so narrow it (step 3).
 
 ```bash
 # a) the repo map, always first (keep T1 hits)
-fir sessions search --kind bookmark '"_bookmark_note"\s*:\s*"orient:' --limit 200 | grep -F -f $R/t1dirs | head
-# b) then your terms (-i, a few synonyms, alternation)
-fir sessions search --kind bookmark -i 'term1|term2|term3' --limit 200 > $R/hits.tsv
-grep -F -f $R/t1dirs $R/hits.tsv | head -30   # T1 first, then the rest of hits.tsv
+t1 --kind bookmark '"_bookmark_note"\s*:\s*"orient:' | head
+# b) then ONE alternation over every part's terms ("which tool, dir and
+#    host?" -> 'migrat|goose|tool|dir|host|ssh'), bookmarks AND transcripts
+t1 -i 'part1|part2|part3' | head -40                                     # T1
+fir sessions search --kind bookmark -i 'part1|part2|part3' --limit 100   # T2
 ```
+
+Parts often sit in different sessions (port in one, host in another),
+some only in an unbookmarked transcript, so the T1 line searches both
+kinds; `--cwd` keeps that fast and stops other repos' hits from filling
+the cap.
 
 Read a hit at its line: `sed -n '<line>p' <path> | jq -r '._bookmark_note, (.message.content // . | tostring)'`
 or `rg -n -i -C0 'term' <path>` — pull the verbatim slice, not a paraphrase.

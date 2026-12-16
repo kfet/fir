@@ -401,7 +401,35 @@ stays open: haiku searches only the part it is answering (port) and never
 runs a separate search for the other part (host). An explicit "split the
 question" step was read but not acted on (iteration 2).
 
-**Open.** (a) The join hop. (b) deepseek never loads the recall skill,
+**Join hop, second pass** (haiku, P0/P1 × A/B, 4 runs per query, same
+day and store; base = fir 1.87.4). Traces showed a second cause: step 2
+ran a capped (`--limit 200`) bookmark search over every store, then
+grepped for the repo. Newer unrelated local hits filled the cap, so the
+repo's host bookmark never surfaced. A transcript hit's snippet also put
+the match 80 bytes in, and the model's own `cut -c1-260` cut it off.
+Shipped: step 2 searches each T1 dir (repo and worktrees) with `--cwd`, uncapped, using one
+alternation over every part's terms, across bookmarks and transcripts;
+`fir sessions search` snippets now start 30 bytes before the match.
+A per-part loop and a "name a source line per part" rule were read but
+not run (haiku kept `--kind bookmark` and AND-patterns), so they were cut.
+
+| cell | join base→new | stale base→new |
+|---|---|---|
+| P0 A | 8/8 → 8/8 | 4/4 → 4/4 |
+| P0 B | 5/8 → 8/8 | 2/4 → 4/4 |
+| P1 A | 8/8 → 8/8 | 4/4 → 4/4 |
+| P1 B | 7/8 → 6/8 | 4/4 → 4/4 |
+
+Joins 28/32 → 30/32; the strict join gate
+holds in **3 of 4 cells**, up from 2 of 4. B1 (port+host) went 4 fails →
+0. Both remaining fails are P1 B2 (host+migrations): the host bookmark
+answers one part and haiku stops before the transcript that holds the
+other. Two intermediate variants (T1 search with `--cwd "$REPO"` only)
+scored 26/32, so the margin is within run-to-run spread for one cell.
+Stale holds (14/16 → 16/16; not targeted). Missing-question regex
+misses were all correct abstentions, checked by hand.
+
+**Open.** (a) The join hop in P1 B2 (see above). (b) deepseek never loads the recall skill,
 so no skill text can fix it. It needs a recall-forcing prompt or a hook.
 (c) Eval hygiene: the eval store holds earlier eval sessions that quote
 the questions, and the local store is always searched as well. (d) A

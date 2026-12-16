@@ -147,4 +147,8 @@ func TestSnippet(t *testing.T) {
 	if !strings.HasPrefix(s, "…") || !strings.HasSuffix(s, "…") || !strings.Contains(s, "MATCH") || strings.ContainsAny(s, "\t\n") {
 		t.Errorf("snippet = %q", s)
 	}
+	// The match sits near the front, so a reader's `cut -c1-N` keeps it.
+	if i := strings.Index(s, "MATCH"); i < 0 || i > 40 {
+		t.Errorf("match at byte %d, want <= 40: %q", i, s)
+	}
 }

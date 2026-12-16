@@ -424,10 +424,12 @@ func grepFile(ctx context.Context, f searchFile, re *regexp.Regexp, perFile int)
 	}
 }
 
-// snippet returns ~160 runes of line around [start,end), on one line.
+// snippet returns ~200 runes of line from just before [start,end), on one
+// line. Little lead context keeps the match near the front, so a reader
+// that cuts long lines (`cut -c1-260`) still sees it.
 func snippet(line []byte, start, end int) string {
-	const ctxBytes = 80
-	lo, hi := start-ctxBytes, end+ctxBytes
+	const lead, trail = 30, 170
+	lo, hi := start-lead, end+trail
 	if lo < 0 {
 		lo = 0
 	}
