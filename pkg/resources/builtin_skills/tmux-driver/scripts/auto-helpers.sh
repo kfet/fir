@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# auto-helpers.sh — automatically selects the best available backend.
+# auto-helpers.sh — selects the backend for the tm-* commands.
 # Source this instead of tmux-helpers.sh or pty-helpers.sh.
 #
-# Priority:
-#   1. tmux (if installed) — supports human attach
-#   2. fir pty (built-in)  — no external deps
+# Default: fir pty (built-in, never touches the user's tmux server).
+# TM_BACKEND=tmux: tmux on the private agent socket (a human can attach).
 
 # shellcheck source-path=SCRIPTDIR
 _SKILL_SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if command -v tmux &>/dev/null; then
+if [ "${TM_BACKEND:-}" = "tmux" ] && command -v tmux &>/dev/null; then
   source "$_SKILL_SCRIPTS_DIR/tmux-helpers.sh"
   export _TM_BACKEND="tmux"
 else

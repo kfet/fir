@@ -1,7 +1,7 @@
 ---
 builtin: true
 name: shepherd
-description: Shepherd, start, manage, coordinate a fleet of coding agents — spawn agents as separate processes in tmux windows, assign tasks, monitor progress, handle rate limits, and coordinate merges.
+description: Shepherd, start, manage, coordinate a fleet of coding agents — spawn agents as separate processes in fir pty windows, assign tasks, monitor progress, handle rate limits, and coordinate merges.
 override: true
 ---
 
@@ -14,7 +14,7 @@ You run the outer loop. You don't write code — you make sure the agents who do
 Source at the top of every shell block:
 
 ```bash
-source "$SKILL_DIR/scripts/auto-helpers.sh"   # gives tm-* commands (tmux or built-in PTY)
+source "$SKILL_DIR/scripts/auto-helpers.sh"   # gives tm-* commands (fir pty; TM_BACKEND=tmux for tmux)
 ```
 
 | Command | Purpose |
@@ -28,7 +28,7 @@ source "$SKILL_DIR/scripts/auto-helpers.sh"   # gives tm-* commands (tmux or bui
 | `tm-list [SESSION]` | List sessions or windows |
 | `tm-kill NAME` | Kill session |
 | `tm-killwin NAME WINNAME` | Kill window |
-| `tm-renamewin NAME OLDNAME NEWNAME` | Rename window |
+| `tm-renamewin NAME OLDNAME NEWNAME` | Rename window (TM_BACKEND=tmux only) |
 
 ## Setup
 

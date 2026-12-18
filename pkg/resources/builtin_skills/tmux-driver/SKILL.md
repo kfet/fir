@@ -1,11 +1,11 @@
 ---
 builtin: true
 name: tmux-driver
-description: Drive interactive CLIs (python, gdb, etc.) via named tmux sessions with multi-window support. Falls back to fir's built-in PTY driver when tmux is unavailable.
+description: Drive interactive CLIs (python, gdb, etc.) via named sessions with multi-window support. Uses fir's built-in PTY driver; TM_BACKEND=tmux switches to tmux on a private agent socket.
 override: true
 ---
 
-Drive interactive programs through named sessions. Automatically uses tmux if installed, otherwise uses fir's built-in PTY driver (no external dependencies needed).
+Drive interactive programs through named sessions. Uses fir's built-in PTY driver (`fir pty`) by default. Set `TM_BACKEND=tmux` before sourcing to use tmux on the private agent socket below, when a human must attach.
 
 ## Setup
 
@@ -46,10 +46,10 @@ Capture: tm-capture myproject
 | `tm-capture NAME [LINES]` | Capture last N lines (default 200) |
 | `tm-wait NAME PATTERN [TIMEOUT]` | Poll for regex, exit 0 on match |
 | `tm-win NAME WINNAME [CMD]` | Create new window, optionally run CMD |
-| `tm-select NAME WINNAME` | Switch active window |
+| `tm-select NAME WINNAME` | Switch active window (TM_BACKEND=tmux only) |
 | `tm-list [NAME]` | List sessions, or windows in a session |
 | `tm-killwin NAME WINNAME` | Kill a specific window |
-| `tm-renamewin NAME OLDNAME NEWNAME` | Rename a window |
+| `tm-renamewin NAME OLDNAME NEWNAME` | Rename a window (TM_BACKEND=tmux only) |
 | `tm-kill NAME` | Kill session |
 | `tm-attach NAME` | Print attach command for user |
 | `tm-status NAME` | Compact status of all windows (context %, last activity) |
@@ -65,8 +65,8 @@ Each session can have multiple named windows. Create, rename, and manage them:
 tm-new myproject                          # session with default window
 tm-win myproject server 'make run'        # new window "server" running a command
 tm-win myproject repl                     # new window "repl"
-tm-renamewin myproject repl python        # rename "repl" to "python"
-tm-select myproject python                # switch active window
+tm-renamewin myproject repl python        # rename "repl" to "python" (tmux only)
+tm-select myproject python                # switch active window (tmux only)
 tm-send myproject 'print("hello")'       # sends to active window (python)
 tm-capture myproject                      # captures active window
 tm-killwin myproject server               # delete the "server" window

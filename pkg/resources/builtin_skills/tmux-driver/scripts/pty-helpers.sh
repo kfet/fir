@@ -6,7 +6,6 @@
 # tmux-based versions but use "fir pty" under the hood.
 
 _FIR_BIN="${FIR_BIN:-fir}"
-_PTY_SERVER_PID=""
 
 # Ensure the PTY server is running. Idempotent.
 _pty_ensure_server() {
@@ -14,10 +13,8 @@ _pty_ensure_server() {
     return 0
   fi
 
-  # Server not running — start it in background.
-  "$_FIR_BIN" pty serve &
-  _PTY_SERVER_PID=$!
-  sleep 0.3 # give it time to bind
+  # Server not running — start it detached so it outlives this session.
+  "$_FIR_BIN" pty serve --detach --exit-when-empty=2m >/dev/null
 }
 
 tm-new() {
@@ -126,4 +123,14 @@ tm-loop-tick() {
   git -C "$worktree" log --oneline -5 2>/dev/null || echo "(no commits)"
   echo "--- workers ---"
   tm-status "$session"
+}
+
+tm-renamewin() {
+  echo "tm-renamewin: not supported by fir pty; use TM_BACKEND=tmux" >&2
+  return 1
+}
+
+tm-select() {
+  echo "tm-select: not supported by fir pty; use TM_BACKEND=tmux" >&2
+  return 1
 }

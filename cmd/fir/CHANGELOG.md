@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+- `terminal-mux` builtin skill: run long-running, background or interactive processes with `fir pty` instead of the user's tmux; tmux only on a private `-S` socket.
+
+### Changed
+- tmux-driver and shepherd `tm-*` helpers use `fir pty` by default; `TM_BACKEND=tmux` selects tmux on the private agent socket.
+
+### Fixed
+- tmux-driver and shepherd `fir pty` helpers start the server with `--detach`, so it no longer dies with the fir session that started it.
+
 ## [1.88.2] - 2026-12-15
 
 ### Changed
