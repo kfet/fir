@@ -2,10 +2,13 @@
 
 ## [Unreleased]
 
+## [1.89.0] - 2026-12-17
+
 ### Added
 - `terminal-mux` builtin skill: run long-running, background or interactive processes with `fir pty` instead of the user's tmux; tmux only on a private `-S` socket.
 
 ### Changed
+- Model catalog regenerated: added `amazon-bedrock/in.anthropic.claude-haiku-5-5`, `mistral/mistral-5-flash`, `mistral/mistral-5-nano`, `opencode-go/muse-ember-1.1` (+7 on aggregators); removed `opencode-go/muse-ember-1.1-free`, `opencode-go/muse-spark-1.2-contributor`, `opencode-go/muse-spark-1.3-contributor`, `opencode/tidepool-alpha-free` (+6 on aggregators); 53 models with changed pricing/limits.
 - tmux-driver and shepherd `tm-*` helpers use `fir pty` by default; `TM_BACKEND=tmux` selects tmux on the private agent socket.
 
 ### Fixed
