@@ -1,171 +1,200 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T02:01:00Z",
+  "generatedAt": "2026-12-19T02:00:57Z",
   "clientVersions": {
     "claudeCode": "2.1.335"
   },
   "providers": {
-    "amazon-bedrock": {
+    "github-copilot": {
+      "modelOverrides": {
+        "mai-code-2": {
+          "cost": {
+            "input": 1,
+            "output": 5,
+            "cacheRead": 0.05,
+            "cacheWrite": 0
+          }
+        },
+        "mai-code-2-flash": {
+          "cost": {
+            "input": 0.1,
+            "output": 0.5,
+            "cacheRead": 0.01,
+            "cacheWrite": 0
+          }
+        }
+      }
+    },
+    "google": {
       "models": [
         {
-          "id": "in.anthropic.claude-haiku-5-5",
-          "name": "Claude Haiku 5.5 (India)",
-          "api": "bedrock-converse-stream",
+          "id": "gemini-helium",
+          "name": "Gemini Helium",
+          "api": "google-generative-ai",
           "reasoning": true,
           "input": [
             "text",
             "image"
           ],
           "cost": {
-            "input": 0.11,
-            "output": 0.55,
-            "cacheRead": 0.011,
-            "cacheWrite": 0.1375
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
+            "cacheWrite": 0
           },
-          "contextWindow": 1000000,
-          "maxTokens": 128000,
-          "sweScore": 66.6
+          "contextWindow": 1048576,
+          "maxTokens": 65536
         }
       ]
     },
     "huggingface": {
+      "models": [
+        {
+          "id": "mistralai/NemoChonk-Flash-422B-A24B-Preview",
+          "name": "Mistral 5 Flash",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.105,
+            "output": 0.3,
+            "cacheRead": 0.0125,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 262144
+        },
+        {
+          "id": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+          "name": "Mistral 5 Nano",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.0525,
+            "output": 0.15,
+            "cacheRead": 0.00625,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 262144
+        }
+      ],
       "modelOverrides": {
-        "Amazon-FMR/Ergo": {
-          "cost": {
-            "input": 0.78,
-            "output": 2.34,
-            "cacheRead": 0.02574,
-            "cacheWrite": 0
-          }
-        },
-        "MiniMaxAI/MiniMax-M3.1-Flash": {
-          "cost": {
-            "input": 0.0975,
-            "output": 0.39,
-            "cacheRead": 0.00975,
-            "cacheWrite": 0
-          }
-        },
         "Qwen/Qwen3.5-9B": {
           "cost": {
-            "input": 0.076,
-            "output": 0.112,
-            "cacheRead": 0.068,
+            "input": 0.085,
+            "output": 0.125,
+            "cacheRead": 0.0765,
             "cacheWrite": 0
           }
         },
-        "Qwen/Qwen4-35B-A3B": {
+        "Qwen/Qwen3.6-35B-A3B": {
           "cost": {
-            "input": 0.02,
-            "output": 0.15,
-            "cacheRead": 0,
+            "input": 0.111,
+            "output": 0.835,
+            "cacheRead": 0.1,
             "cacheWrite": 0
           }
         },
-        "RadixArk/DaisyRose-27B": {
+        "XiaomiMiMo/MiMo-V2.6-Flash-RL": {
           "cost": {
-            "input": 0.2,
-            "output": 2.5,
-            "cacheRead": 0.05,
+            "input": 0.35,
+            "output": 0.28,
+            "cacheRead": 0.06,
             "cacheWrite": 0
           }
+        },
+        "deepseek-ai/DeepSeek-V3.2": {
+          "cost": {
+            "input": 0.63,
+            "output": 1.12,
+            "cacheRead": 0.07,
+            "cacheWrite": 0
+          },
+          "contextWindow": 131072
         },
         "deepseek-ai/DeepSeek-V4-Pro": {
           "cost": {
-            "input": 0.84347,
-            "output": 1.5381,
+            "input": 0.881228,
+            "output": 1.5082,
             "cacheRead": 0.2,
             "cacheWrite": 0
           }
         },
-        "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+        "google/gemma-4-26B-A4B-it": {
           "cost": {
-            "input": 0.051,
-            "output": 0.25,
-            "cacheRead": 0.0021,
+            "input": 0.05625,
+            "output": 0.16875,
+            "cacheRead": 0.028125,
             "cacheWrite": 0
           }
         },
-        "deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+        "google/gemma-4-31B-it": {
           "cost": {
-            "input": 0.035,
-            "output": 0.22,
-            "cacheRead": 0.001,
+            "input": 0.108,
+            "output": 0.324,
+            "cacheRead": 0.09,
             "cacheWrite": 0
           }
         },
         "meta-llama/Llama-3.3-70B-Instruct": {
           "cost": {
-            "input": 0.22,
-            "output": 0.5,
-            "cacheRead": 0.11,
+            "input": 0.1,
+            "output": 0.32,
+            "cacheRead": 0,
             "cacheWrite": 0
           }
         },
-        "moonshotai/Kimi-K2.5": {
+        "meta-models/Muse-Glimmer-30B": {
           "cost": {
-            "input": 0.6,
-            "output": 3,
-            "cacheRead": 0.1,
-            "cacheWrite": 0
-          }
-        },
-        "moonshotai/Kimi-K3": {
-          "cost": {
-            "input": 1.5,
-            "output": 7.5,
-            "cacheRead": 0.15,
+            "input": 0.3,
+            "output": 1.2,
+            "cacheRead": 0.04,
             "cacheWrite": 0
           }
         },
         "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16": {
-          "cost": {
-            "input": 0.025,
-            "output": 0.1,
-            "cacheRead": 0.005,
-            "cacheWrite": 0
-          }
-        },
-        "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16": {
-          "cost": {
-            "input": 0.1,
-            "output": 0.4,
-            "cacheRead": 0.08,
-            "cacheWrite": 0
-          }
-        },
-        "reflection/Beam-1.0-501B-A23B": {
-          "cost": {
-            "input": 0.125,
-            "output": 0.4,
-            "cacheRead": 0.015,
-            "cacheWrite": 0
-          }
-        },
-        "tencent/Hy4-flash": {
-          "cost": {
-            "input": 0.035,
-            "output": 0.1405,
-            "cacheRead": 0.0015,
-            "cacheWrite": 0
-          }
+          "contextWindow": 262144
         }
       }
     },
     "mistral": {
       "modelOverrides": {
-        "zai-glm-5-4": {
-          "cost": {
-            "input": 1.4,
-            "output": 4.4,
-            "cacheRead": 0.18,
-            "cacheWrite": 0
-          }
+        "mistral-5-flash": {
+          "maxTokens": 256000
+        },
+        "mistral-5-nano": {
+          "maxTokens": 256000
         }
       }
     },
-    "opencode-go": {
+    "opencode": {
       "models": [
+        {
+          "id": "gemini-helium",
+          "name": "Gemini Helium",
+          "api": "google-generative-ai",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        },
         {
           "id": "muse-ember-1.1",
           "name": "Muse Ember 1.1",
@@ -184,18 +213,102 @@
           "contextWindow": 1048576,
           "maxTokens": 270000
         }
-      ],
-      "modelOverrides": {
-        "iceman-contributor-free": {
-          "contextWindow": 1048576
-        }
-      }
+      ]
     },
     "openrouter": {
       "models": [
         {
-          "id": "deepseek/deepseek-v4.1-flash-1214:tee",
-          "name": "DeepSeek: DeepSeek V4.1 Flash 1214 (TEE)",
+          "id": "amazon/ergo-1.0:batch",
+          "name": "Amazon Ergo (batch)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0.5,
+            "output": 1.5,
+            "cacheRead": 0.015,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 131072
+        },
+        {
+          "id": "deepseek/deepseek-v4.1-flash-1214:batch",
+          "name": "DeepSeek: DeepSeek V4.1 Flash 1214 (batch)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.05,
+            "output": 0.15,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 384000
+        },
+        {
+          "id": "google/gemini-helium",
+          "name": "Google: Gemini Helium",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        },
+        {
+          "id": "google/gemini-helium:batch",
+          "name": "Google: Gemini Helium (batch)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.75,
+            "output": 3.75,
+            "cacheRead": 0.0375,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        },
+        {
+          "id": "moonshotai/kimi-k3:tee",
+          "name": "MoonshotAI: Kimi K3 (TEE)",
+          "api": "openai-completions",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 1.85,
+            "output": 9.5,
+            "cacheRead": 0.140045,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 65535
+        },
+        {
+          "id": "nex-agi/nex-ic",
+          "name": "Nex AGI: Nex-IC",
           "api": "openai-completions",
           "reasoning": true,
           "input": [
@@ -204,16 +317,16 @@
           ],
           "cost": {
             "input": 0.6,
-            "output": 1.45,
-            "cacheRead": 0.01,
+            "output": 2.4,
+            "cacheRead": 0.012,
             "cacheWrite": 0
           },
-          "contextWindow": 1048576,
-          "maxTokens": 943718
+          "contextWindow": 262144,
+          "maxTokens": 235929
         },
         {
-          "id": "meta/muse-ember-1.1",
-          "name": "Meta: Muse Ember 1.1",
+          "id": "~google/gemini-helium-latest",
+          "name": "Google: Gemini Helium Latest",
           "api": "openai-completions",
           "reasoning": true,
           "input": [
@@ -221,17 +334,17 @@
             "image"
           ],
           "cost": {
-            "input": 0.07,
-            "output": 0.35,
-            "cacheRead": 0.002,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
             "cacheWrite": 0
           },
           "contextWindow": 1048576,
-          "maxTokens": 943718
+          "maxTokens": 65536
         },
         {
-          "id": "mistralai/mistral-5-flash",
-          "name": "Mistral: Mistral 5 Flash",
+          "id": "~moonshotai/kimi-latest:tee",
+          "name": "MoonshotAI: Kimi Latest (TEE)",
           "api": "openai-completions",
           "reasoning": true,
           "input": [
@@ -239,246 +352,355 @@
             "image"
           ],
           "cost": {
-            "input": 0.105,
-            "output": 0.3,
-            "cacheRead": 0.0125,
+            "input": 1.85,
+            "output": 9.5,
+            "cacheRead": 0.140045,
             "cacheWrite": 0
           },
           "contextWindow": 1048576,
-          "maxTokens": 262144
-        },
-        {
-          "id": "mistralai/mistral-5-nano",
-          "name": "Mistral: Mistral 5 Nano",
-          "api": "openai-completions",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 0.0525,
-            "output": 0.15,
-            "cacheRead": 0.00625,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1048576,
-          "maxTokens": 262144
+          "maxTokens": 65535
         }
       ],
       "modelOverrides": {
-        "deepseek/deepseek-chat": {
-          "cost": {
-            "input": 0.32,
-            "output": 0.89,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          },
-          "maxTokens": 16384
-        },
-        "deepseek/deepseek-v3.2": {
-          "cost": {
-            "input": 0.26,
-            "output": 0.38,
-            "cacheRead": 0.13,
-            "cacheWrite": 0
-          },
-          "maxTokens": 147456
-        },
         "deepseek/deepseek-v4-pro": {
           "cost": {
-            "input": 0.888188,
+            "input": 0.881228,
             "output": 1.5082,
             "cacheRead": 0.2,
             "cacheWrite": 0
           }
         },
-        "deepseek/deepseek-v4-pro-0813": {
-          "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
-            "cacheWrite": 0
-          }
-        },
-        "deepseek/deepseek-v4.1-flash-1017": {
-          "cost": {
-            "input": 0.1,
-            "output": 0.4,
-            "cacheRead": 0.002,
-            "cacheWrite": 0
-          }
-        },
         "deepseek/deepseek-v4.1-flash-1214": {
           "cost": {
-            "input": 0.034,
-            "output": 0.46,
-            "cacheRead": 0.009,
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.003,
             "cacheWrite": 0
           }
         },
-        "minimax/minimax-m4": {
-          "contextWindow": 1048576
-        },
-        "moonshotai/kimi-k3.1-pro": {
+        "deepseek/deepseek-v4.1-flash-1214:tee": {
           "cost": {
-            "input": 0.207,
-            "output": 8.1,
-            "cacheRead": 0.155,
+            "input": 0.55,
+            "output": 1.4,
+            "cacheRead": 0.077,
+            "cacheWrite": 0
+          },
+          "maxTokens": 393216
+        },
+        "google/gemini-4-argon": {
+          "cost": {
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.2,
             "cacheWrite": 0
           }
         },
-        "nvidia/nemotron-3-ultra-550b-a55b": {
+        "google/gemini-4-argon:batch": {
+          "cost": {
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemini-4-carbon": {
+          "cost": {
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.2,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemini-4-carbon:batch": {
+          "cost": {
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemini-4-hydrogen": {
+          "cost": {
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemini-4-hydrogen:batch": {
+          "cost": {
+            "input": 0.75,
+            "output": 3.75,
+            "cacheRead": 0.0375,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemini-4-neon": {
+          "cost": {
+            "input": 3,
+            "output": 15,
+            "cacheRead": 0.15,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemini-4-neon:batch": {
+          "cost": {
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemma-3-27b-it": {
+          "cost": {
+            "input": 0.08,
+            "output": 0.45,
+            "cacheRead": 0.04,
+            "cacheWrite": 0
+          },
+          "maxTokens": 117964
+        },
+        "google/gemma-4-26b-a4b-it": {
+          "cost": {
+            "input": 0.05625,
+            "output": 0.16875,
+            "cacheRead": 0.028125,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemma-4-26b-a4b-it:tee": {
+          "cost": {
+            "input": 0.032,
+            "output": 0.117,
+            "cacheRead": 0.00864,
+            "cacheWrite": 0
+          },
+          "maxTokens": 235929
+        },
+        "google/gemma-4-31b-it:tee": {
+          "cost": {
+            "input": 0.096,
+            "output": 0.296,
+            "cacheRead": 0.05664,
+            "cacheWrite": 0
+          },
+          "contextWindow": 262144,
+          "maxTokens": 235929
+        },
+        "meta/muse-glimmer-30b": {
           "cost": {
             "input": 0.3,
             "output": 1.2,
-            "cacheRead": 0.06,
+            "cacheRead": 0.04,
             "cacheWrite": 0
           },
-          "maxTokens": 235929
+          "maxTokens": 16384
         },
-        "qwen/qwen3-next-80b-a3b-instruct": {
+        "nvidia/nemotron-3.5-lightning": {
           "cost": {
-            "input": 0.1,
-            "output": 1.1,
-            "cacheRead": 0.07,
+            "input": 0.02,
+            "output": 0.096,
+            "cacheRead": 0.01,
             "cacheWrite": 0
           },
-          "maxTokens": 235929
+          "contextWindow": 262144,
+          "maxTokens": 65536
+        },
+        "openrouter/auto": {
+          "maxTokens": 65536
+        },
+        "openrouter/auto-beta": {
+          "maxTokens": 65536
+        },
+        "openrouter/auto-code": {
+          "maxTokens": 65536
         },
         "qwen/qwen3-vl-235b-a22b-instruct": {
+          "maxTokens": 235929
+        },
+        "qwen/qwen3.6-27b": {
           "cost": {
-            "input": 0.21,
-            "output": 1.9,
+            "input": 0.45,
+            "output": 3.2,
             "cacheRead": 0.1,
             "cacheWrite": 0
           },
           "maxTokens": 32768
         },
-        "qwen/qwen3.5-35b-a3b": {
+        "qwen/qwen3.6-35b-a3b": {
           "cost": {
-            "input": 0.065,
-            "output": 0.75,
-            "cacheRead": 0.0325,
-            "cacheWrite": 0
-          },
-          "maxTokens": 131072
-        },
-        "qwen/qwen3.5-397b-a17b": {
-          "cost": {
-            "input": 0.45,
-            "output": 3,
-            "cacheRead": 0.22,
-            "cacheWrite": 0
-          },
-          "maxTokens": 81920
-        },
-        "qwen/qwen3.5-9b": {
-          "cost": {
-            "input": 0.076,
-            "output": 0.112,
-            "cacheRead": 0.068,
+            "input": 0.111,
+            "output": 0.835,
+            "cacheRead": 0.1,
             "cacheWrite": 0
           }
         },
         "qwen/qwen3.8-27b": {
           "cost": {
-            "input": 0.45,
-            "output": 3,
-            "cacheRead": 0.1,
-            "cacheWrite": 0
-          },
-          "maxTokens": 900000
-        },
-        "qwen/qwen4-35b-a3b": {
-          "cost": {
-            "input": 0.02,
-            "output": 0.15,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        "radixark/daisyrose-27b": {
-          "cost": {
-            "input": 0.2,
-            "output": 2.5,
-            "cacheRead": 0.05,
-            "cacheWrite": 0
-          }
-        },
-        "reflection/beam-1.0-501b-a23b": {
-          "cost": {
-            "input": 0.125,
-            "output": 0.4,
-            "cacheRead": 0.015,
-            "cacheWrite": 0
-          },
-          "maxTokens": 131072
-        },
-        "thinkingmachines/inkling-2-mini": {
-          "cost": {
             "input": 0.06,
-            "output": 0.24,
-            "cacheRead": 0.012,
+            "output": 1.96,
+            "cacheRead": 0.059,
             "cacheWrite": 0
           },
+          "maxTokens": 235929
+        },
+        "qwen/qwen4-35b-a3b:tee": {
+          "cost": {
+            "input": 0.029,
+            "output": 0.175,
+            "cacheRead": 0.00145,
+            "cacheWrite": 0
+          },
+          "maxTokens": 235929
+        },
+        "typesafe/jev-router": {
           "maxTokens": 65536
         },
         "z-ai/glm-4.7": {
           "cost": {
-            "input": 0.6,
-            "output": 2.2,
-            "cacheRead": 0.11,
+            "input": 0.4,
+            "output": 1.75,
+            "cacheRead": 0.08,
             "cacheWrite": 0
           }
+        },
+        "z-ai/glm-5": {
+          "maxTokens": 128000
         },
         "z-ai/glm-5.1": {
           "cost": {
-            "input": 1.4,
-            "output": 4.4,
-            "cacheRead": 0.26,
+            "input": 0.94,
+            "output": 2.95,
+            "cacheRead": 0.17014,
             "cacheWrite": 0
-          }
+          },
+          "maxTokens": 65535
+        },
+        "z-ai/glm-5.3-flash": {
+          "cost": {
+            "input": 0.042,
+            "output": 0.184,
+            "cacheRead": 0.041,
+            "cacheWrite": 0
+          },
+          "maxTokens": 943718
         },
         "~deepseek/deepseek-flash-latest": {
           "cost": {
-            "input": 0.034,
-            "output": 0.46,
-            "cacheRead": 0.009,
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.003,
             "cacheWrite": 0
           }
         },
         "~deepseek/deepseek-flash-latest:tee": {
           "cost": {
-            "input": 0.6,
-            "output": 1.45,
-            "cacheRead": 0.01,
+            "input": 0.55,
+            "output": 1.4,
+            "cacheRead": 0.077,
+            "cacheWrite": 0
+          },
+          "maxTokens": 393216
+        },
+        "~google/gemini-carbon-latest": {
+          "cost": {
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.2,
             "cacheWrite": 0
           }
         },
-        "~deepseek/deepseek-pro-latest": {
+        "~google/gemini-flash-latest": {
           "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
+            "cacheWrite": 0
+          },
+          "maxTokens": 65536
+        },
+        "~google/gemini-neon-latest": {
+          "cost": {
+            "input": 3,
+            "output": 15,
+            "cacheRead": 0.15,
             "cacheWrite": 0
           }
         },
-        "~moonshotai/kimi-pro-latest": {
+        "~google/gemini-pro-latest": {
           "cost": {
-            "input": 0.207,
-            "output": 8.1,
-            "cacheRead": 0.155,
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.2,
             "cacheWrite": 0
           }
+        },
+        "~z-ai/glm-flash-latest": {
+          "cost": {
+            "input": 0.042,
+            "output": 0.184,
+            "cacheRead": 0.041,
+            "cacheWrite": 0
+          },
+          "maxTokens": 943718
         }
       }
+    },
+    "poe": {
+      "models": [
+        {
+          "id": "mistral-5-flash",
+          "name": "Mistral-5-Flash",
+          "api": "openai-completions",
+          "reasoning": false,
+          "reasoningEffortValues": [
+            "low",
+            "high",
+            "max"
+          ],
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.2121,
+            "output": 0.6061,
+            "cacheRead": 0.0253,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 8192
+        },
+        {
+          "id": "mistral-5-nano",
+          "name": "Mistral-5-Nano",
+          "api": "openai-completions",
+          "reasoning": false,
+          "reasoningEffortValues": [
+            "low",
+            "high",
+            "max"
+          ],
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.1061,
+            "output": 0.303,
+            "cacheRead": 0.0126,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 8192
+        }
+      ]
     },
     "vercel-ai-gateway": {
       "models": [
         {
-          "id": "mistral/mistral-5-flash",
-          "name": "Mistral 5 Flash",
+          "id": "google/gemini-helium",
+          "name": "Gemini Helium",
           "api": "anthropic-messages",
           "reasoning": true,
           "input": [
@@ -486,39 +708,32 @@
             "image"
           ],
           "cost": {
-            "input": 0.21,
-            "output": 0.6,
-            "cacheRead": 0.025,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.075,
             "cacheWrite": 0
           },
           "contextWindow": 1048576,
-          "maxTokens": 262144
-        },
-        {
-          "id": "mistral/mistral-5-nano",
-          "name": "Mistral 5 Nano",
-          "api": "anthropic-messages",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 0.105,
-            "output": 0.3,
-            "cacheRead": 0.0125,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1048576,
-          "maxTokens": 262144
+          "maxTokens": 1048576
         }
       ],
       "modelOverrides": {
-        "google/gemma-4-31b-it": {
-          "contextWindow": 256000
+        "alibaba/qwen4-35b-a3b": {
+          "cost": {
+            "input": 0.06,
+            "output": 0.36,
+            "cacheRead": 0.003,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576
         },
-        "thinkingmachines/inkling-2-small": {
-          "maxTokens": 131072
+        "quiverai/arrow-2.5": {
+          "cost": {
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.4,
+            "cacheWrite": 5
+          }
         }
       }
     }
