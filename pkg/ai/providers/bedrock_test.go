@@ -343,7 +343,7 @@ func TestConvertBedrockMessages_MultipartContent(t *testing.T) {
 	msgs := []ai.Message{
 		ai.NewUserMsg([]any{
 			map[string]any{"type": "text", "text": "Look at this"},
-			map[string]any{"type": "image", "data": "aGVsbG8=", "mimeType": "image/png"},
+			map[string]any{"type": "image", "data": pngB64, "mimeType": "image/png"},
 		}, 0),
 	}
 	result := convertBedrockMessages(msgs, model, false, ai.CacheNone)

@@ -2559,6 +2559,9 @@ type Introspection struct {
 	// doctor extension renders; adding a check here is additive and needs no
 	// new bridge method.
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// ProviderErrors are the last failed LLM requests of this session, oldest
+	// first.
+	ProviderErrors []ProviderError `json:"providerErrors"`
 	// MCP lists every configured MCP server with its health state
 	// (ok | connecting | needs_auth | token_expired | error | disabled),
 	// config source, last error, tool count and the fir command that fixes
@@ -2640,6 +2643,14 @@ func (s *AgentSession) Introspect(opts IntrospectOptions) Introspection {
 	out.Tokens.Total = stats.Tokens.Total
 	out.Cost = stats.Cost
 	out.Diagnostics = s.diagnostics()
+
+	var replies []*ai.AssistantMessage
+	for _, msg := range s.State().Messages {
+		if a := msg.Message.AsAssistant(); a != nil {
+			replies = append(replies, a)
+		}
+	}
+	out.ProviderErrors = recentProviderErrors(replies)
 
 	return out
 }

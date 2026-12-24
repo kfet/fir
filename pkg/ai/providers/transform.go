@@ -54,11 +54,12 @@ func emptyToolResultMarker(isError bool) string {
 // It handles:
 //   - Thinking block conversion (keep signatures for same model, convert to text for others)
 //   - Tool call ID normalization
+//   - Image media types that do not match the image bytes
 //   - Synthetic tool results for orphaned tool calls
 //   - Skipping errored/aborted assistant messages
 func TransformMessages(messages []ai.Message, model *ai.Model, normalizeToolCallID NormalizeToolCallIDFunc) []ai.Message {
 	// Downgrade unsupported images for non-vision models
-	imageAwareMessages := downgradeUnsupportedImages(messages, model)
+	imageAwareMessages := fixImageTypes(downgradeUnsupportedImages(messages, model))
 
 	toolCallIDMap := make(map[string]string)
 

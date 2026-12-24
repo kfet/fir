@@ -129,7 +129,7 @@ func TestTransformMessages_DoesNotFloorImageOnlyToolResult(t *testing.T) {
 			ToolName:   "screenshot",
 			Content: []ai.ToolResultContent{{
 				Type:     ai.ContentTypeImage,
-				Data:     "aGVsbG8=",
+				Data:     pngB64,
 				MimeType: "image/png",
 			}},
 		}),

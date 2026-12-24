@@ -31,12 +31,16 @@ func init() {
 			if sideQuery {
 				opts = providers.ApplySideQueryOptions(model, opts)
 			}
+			// Side queries get the same notes, so they share the cached prefix.
+			prompt.Messages = noteProviderErrors(prompt.Messages)
 			callCtx := ctx
 			if !sideQuery && opts != nil {
 				callCtx = withResponseHeaderCapture(ctx, opts.SessionID)
 				prompt = applyContextProvenance(opts.SessionID, model, prompt)
 			}
-			return ai.StreamSimple(callCtx, ai.DefaultRegistry, model, prompt, opts)
+			return streamWithImageRecovery(sharedRejectedImages, model, prompt, func(p core.Context) *core.AssistantMessageEventStream {
+				return ai.StreamSimple(callCtx, ai.DefaultRegistry, model, p, opts)
+			})
 		}
 	}
 }

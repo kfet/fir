@@ -1382,7 +1382,7 @@ func TestAnthropic_ConvertToolResultContent(t *testing.T) {
 	t.Run("mixed text and image returns blocks", func(t *testing.T) {
 		content := []ai.ToolResultContent{
 			{Type: "text", Text: "description"},
-			{Type: "image", Data: "base64data", MimeType: "image/png"},
+			{Type: "image", Data: pngB64, MimeType: "image/png"},
 		}
 		result := convertToolResultContent(content, modelWithImages)
 		blocks, ok := result.([]map[string]any)
@@ -1411,7 +1411,7 @@ func TestAnthropic_ConvertToolResultContent(t *testing.T) {
 		if source["media_type"] != "image/png" {
 			t.Errorf("expected media_type=image/png, got %v", source["media_type"])
 		}
-		if source["data"] != "base64data" {
+		if source["data"] != pngB64 {
 			t.Errorf("expected data=base64data, got %v", source["data"])
 		}
 	})
@@ -1419,7 +1419,7 @@ func TestAnthropic_ConvertToolResultContent(t *testing.T) {
 	t.Run("image ignored when model does not support images", func(t *testing.T) {
 		content := []ai.ToolResultContent{
 			{Type: "text", Text: "some text"},
-			{Type: "image", Data: "base64data", MimeType: "image/png"},
+			{Type: "image", Data: pngB64, MimeType: "image/png"},
 		}
 		result := convertToolResultContent(content, modelNoImages)
 		// Images not supported → treated as text-only → returns string
@@ -1870,7 +1870,7 @@ func TestAnthropic_ConvertMessages_UserImageContent(t *testing.T) {
 	msgs := []ai.Message{
 		ai.NewUserMsg([]any{
 			map[string]any{"type": "text", "text": "describe this"},
-			map[string]any{"type": "image", "data": "base64data", "mimeType": "image/png"},
+			map[string]any{"type": "image", "data": pngB64, "mimeType": "image/png"},
 		}, 1000),
 	}
 

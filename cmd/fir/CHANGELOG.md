@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- The agent sees its own provider errors: after a failed turn the next request has a note with the error text, and `agent_introspect` lists the last five in `providerErrors`.
+
+### Fixed
+- When a provider rejects a request because of an image, fir replaces the image with a note and tries again one time. Before, the image stayed in the history and every later turn failed. The saved session keeps the image.
+- An image whose bytes do not match its declared type (for example a JPEG saved as `.png`) no longer breaks the session. fir now takes the type from the bytes for every provider, and sends a text note when the data is not an image. Sessions that already failed with this HTTP 400 work again.
+
 ## [1.90.0] - 2026-12-24
 
 ### Added
