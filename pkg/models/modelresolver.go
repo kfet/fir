@@ -234,6 +234,10 @@ func ResolveCliModel(opts ResolveCliModelOptions) ResolveCliModelResult {
 		}
 	}
 
+	if res, ok := resolveCliSelector(opts); ok {
+		return res
+	}
+
 	// Build case-insensitive provider lookup.
 	providerMap := make(map[string]string)
 	for _, m := range allModels {
@@ -369,6 +373,30 @@ func ResolveCliModel(opts ResolveCliModelOptions) ResolveCliModelResult {
 	}
 }
 
+// resolveCliSelector resolves a --model value that is a selector
+// ("anthropic/claude-opus-*", "anth/opus/latest", each with an optional
+// ":level"). ok is false when the value is not a selector.
+func resolveCliSelector(opts ResolveCliModelOptions) (res ResolveCliModelResult, ok bool) {
+	selector := opts.CLIModel
+	if head, level, found := strings.Cut(selector, ":"); found && isValidThinkingLevel(level) {
+		selector, res.ThinkingLevel = head, strings.ToLower(level)
+	}
+	if !IsSelector(selector) {
+		return ResolveCliModelResult{}, false
+	}
+	if p := opts.CLIProvider; p != "" && !strings.HasPrefix(strings.ToLower(selector), strings.ToLower(p)+"/") {
+		selector = p + "/" + selector
+	}
+	// Prefer models with auth; else all, so --api-key works on first setup.
+	if res.Model = LatestModel(opts.ModelRegistry.GetAvailable(), selector); res.Model == nil {
+		res.Model = LatestModel(opts.ModelRegistry.GetAll(), selector)
+	}
+	if res.Model == nil {
+		return ResolveCliModelResult{Error: fmt.Sprintf("No model matches %q. Use --list-models to see available models.", selector)}, true
+	}
+	return res, true
+}
+
 // providerClaimsModelID reports whether any of the registered ClaimsModelIDGlobs
 // match the given model id.  Replaces the previous inline isBedrockPassthroughID
 // special case.
@@ -441,11 +469,8 @@ func FindInitialModel(opts FindInitialModelOptions) InitialModelResult {
 	}
 
 	// 2. Saved default from settings
-	if opts.DefaultProvider != "" && opts.DefaultModelID != "" {
-		found := opts.ModelRegistry.Find(opts.DefaultProvider, opts.DefaultModelID)
-		if found != nil {
-			return InitialModelResult{Model: found, ThinkingLevel: defaultTL}
-		}
+	if found := opts.ModelRegistry.ResolveModelRef(opts.DefaultProvider, opts.DefaultModelID); found != nil {
+		return InitialModelResult{Model: found, ThinkingLevel: defaultTL}
 	}
 
 	// 3. First available model with valid API key

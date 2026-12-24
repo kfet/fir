@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kfet/fir/pkg/ai"
 	"github.com/kfet/fir/pkg/auth"
@@ -488,6 +489,9 @@ type ModelRegistry struct {
 	liveCacheDir string
 	liveExtReady <-chan struct{}
 
+	// onChange is told that GetAvailable may now return other models.
+	onChange atomic.Pointer[func()]
+
 	// Synthesis caches for live-only model IDs not present in the built-in
 	// registry. Protected by synthMu (independent of r.mu so read paths like
 	// Find/GetAvailable don't have to upgrade their lock).
@@ -541,6 +545,21 @@ func (r *ModelRegistry) Refresh() {
 	r.refreshMu.Lock()
 	defer r.refreshMu.Unlock()
 	r.refreshLocked()
+}
+
+// SetOnChange sets the function that is called, on its own goroutine, each
+// time the set of available models may have changed: after a rebuild (catalog,
+// models.json, credentials) and after a live model list arrives. The call can
+// come with no real change, so the receiver compares. Set it before
+// StartLiveModelFetch and StartCatalogOverlayFetch.
+func (r *ModelRegistry) SetOnChange(f func()) { r.onChange.Store(&f) }
+
+// changed calls the SetOnChange function. A new goroutine is necessary:
+// callers hold registry locks, and the receiver reads the registry.
+func (r *ModelRegistry) changed() {
+	if f := r.onChange.Load(); f != nil {
+		go (*f)()
+	}
 }
 
 // SyncAuth rebuilds the registry when the credential set in auth.json changed
@@ -597,6 +616,7 @@ func (r *ModelRegistry) refreshLocked() {
 	// Synthesised models cloned siblings from the previous snapshot; drop
 	// them so the next synth uses fresh siblings.
 	r.invalidateSynthesisCache()
+	r.changed()
 }
 
 // modelSnapshot is a fully-computed registry state, built without holding r.mu.

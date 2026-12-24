@@ -188,7 +188,7 @@ func (pa *firAgent) sessionOptions(_ context.Context, params SessionOptionsReque
 	if params.SessionId != nil && *params.SessionId != "" {
 		sid := *params.SessionId
 		if entry := pa.lookupSession(canonicalSessionID(sid)); entry != nil {
-			return SessionOptionsResponse{ConfigOptions: buildConfigOptions(entry)}, nil
+			return SessionOptionsResponse{ConfigOptions: configOptionsForClient(entry)}, nil
 		}
 		transcript = pa.resolveSessionFilePath(canonicalSessionID(sid), params.Cwd)
 		if transcript == "" && pa.agentDir != "" {

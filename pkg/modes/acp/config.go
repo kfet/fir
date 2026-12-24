@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -113,6 +114,56 @@ func buildConfigOptions(entry *firSession) []SessionConfigOption {
 	return opts
 }
 
+// configOptionsForClient is buildConfigOptions for a response the client
+// gets. It records the model list, so sendModelsIfChanged sends only news.
+func configOptionsForClient(entry *firSession) []SessionConfigOption {
+	entry.modelsMu.Lock()
+	defer entry.modelsMu.Unlock()
+	opts := buildConfigOptions(entry)
+	entry.sentModels = modelChoices(opts)
+	return opts
+}
+
+// modelChoices returns the choices of the model option.
+func modelChoices(opts []SessionConfigOption) []SessionConfigSelectOption {
+	for _, o := range opts {
+		if o.Id == modelConfigID {
+			return o.Options
+		}
+	}
+	return nil
+}
+
+// sendModelsIfChanged sends config_option_update when the session's model
+// list differs from the one the client has. Clients thus need not poll
+// session/options to see a new model.
+func (pa *firAgent) sendModelsIfChanged(sessionID string) {
+	entry := pa.lookupSession(sessionID)
+	if entry == nil || pa.conn == nil {
+		return
+	}
+	entry.modelsMu.Lock()
+	defer entry.modelsMu.Unlock()
+	if entry.sentModels == nil {
+		return // the session/new response will carry the list
+	}
+	opts := buildConfigOptions(entry)
+	choices := modelChoices(opts)
+	if slices.Equal(choices, entry.sentModels) {
+		return
+	}
+	err := pa.conn.SessionUpdate(context.Background(), acpsdk.SessionNotification{
+		SessionId: acpsdk.SessionId(sessionID),
+		Update:    acpsdk.SessionUpdate{ConfigOptionUpdate: &acpsdk.SessionConfigOptionUpdate{ConfigOptions: sdkConfigOptions(opts)}},
+	})
+	if err != nil {
+		firlog.Warn("acp config_option_update: delivery failed", "session", sessionID, "err", err)
+		return
+	}
+	entry.sentModels = choices
+	firlog.Info("acp model list changed", "sessionId", sessionID, "models", len(choices))
+}
+
 // SetSessionConfigOption handles the session/set_config_option method.
 // setSessionConfigOptionLocal is fir's original session/set_config_option
 // implementation, kept on fir's own flat request/response types (types.go).
@@ -162,7 +213,7 @@ func (pa *firAgent) setSessionConfigOptionLocal(_ context.Context, params SetSes
 	}
 
 	return SetSessionConfigOptionResponse{
-		ConfigOptions: buildConfigOptions(entry),
+		ConfigOptions: configOptionsForClient(entry),
 	}, nil
 }
 
@@ -198,4 +249,30 @@ func (pa *firAgent) SetSessionConfigOption(ctx context.Context, params acpsdk.Se
 		return acpsdk.SetSessionConfigOptionResponse{}, err
 	}
 	return acpsdk.SetSessionConfigOptionResponse{}, nil
+}
+
+// sdkConfigOptions converts fir's flat select options to the SDK's union.
+func sdkConfigOptions(opts []SessionConfigOption) []acpsdk.SessionConfigOption {
+	out := make([]acpsdk.SessionConfigOption, len(opts))
+	for i, o := range opts {
+		choices := make(acpsdk.SessionConfigSelectOptionsUngrouped, len(o.Options))
+		for j, c := range o.Options {
+			choices[j] = acpsdk.SessionConfigSelectOption{
+				Value:       acpsdk.SessionConfigValueId(c.Value),
+				Name:        c.Name,
+				Description: c.Description,
+			}
+		}
+		category := acpsdk.SessionConfigOptionCategory(o.Category)
+		out[i] = acpsdk.SessionConfigOption{Select: &acpsdk.SessionConfigOptionSelect{
+			Type:         o.Type,
+			Id:           acpsdk.SessionConfigId(o.Id),
+			Name:         o.Name,
+			Description:  o.Description,
+			Category:     &category,
+			CurrentValue: acpsdk.SessionConfigValueId(o.CurrentValue),
+			Options:      acpsdk.SessionConfigSelectOptions{Ungrouped: &choices},
+		}}
+	}
+	return out
 }

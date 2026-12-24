@@ -435,7 +435,12 @@ provider's default model (`providerDefaults`). A provider default is only a
 product-line anchor: it resolves to the newest registered generation of the
 same line (e.g. `claude-opus-5` → `claude-opus-5-5` once that model is
 registered), keeping prefixes, variants and `-preview` tags, skipping dated
-snapshots. Explicit pins (`defaultModel`, `--model`) are not advanced.
+snapshots. Explicit pins (`defaultModel`, `--model`) are not advanced, unless
+the value is a selector: `claude-opus-*` (one `*` where the version is) or
+`opus/latest` means the newest live model of that family. `defaultModel`,
+`--model` and the models in `aside.json` accept both forms. A running ACP
+session gets the hourly model-list refresh and tells its client about new
+models with `config_option_update`.
 
 Full precedence, lowest to highest:
 
@@ -852,7 +857,8 @@ All fields are optional. Nested objects merge recursively; arrays and primitives
   // Model defaults
   "defaultProvider": "anthropic",        // Provider name
   "defaultModel": "claude-sonnet-4-20250514",  // Model ID
-                                         // A pin here beats the provider's own default forever.
+                                         // or a selector: "claude-opus-*" follows the newest Opus.
+                                         // An exact pin beats the provider's own default forever.
                                          // /doctor warns when the provider has moved on to a
                                          // newer generation of the same model line (never rewrites it).
   "defaultThinkingLevel": "medium",      // none, minimal, low, medium, high

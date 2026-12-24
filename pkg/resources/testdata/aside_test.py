@@ -1371,6 +1371,32 @@ class TestAvailabilityDegrade(unittest.TestCase):
             text,
         )
 
+    def test_selector_follows_newest_live_model(self):
+        mod = _load_aside()
+        available = [
+            {"provider": "anthropic", "id": "claude-opus-5-9"},
+            {"provider": "anthropic", "id": "claude-opus-5-10"},
+            {"provider": "anthropic", "id": "claude-opus-5-20251101"},
+            {"provider": "anthropic", "id": "claude-opus-6-fast"},
+            {"provider": "openai", "id": "gpt-6.1"},
+            {"provider": "openrouter", "id": "anthropic/claude-opus-5.8"},
+        ]
+        cases = {
+            "anthropic/claude-opus-*:high": "anthropic/claude-opus-5-10:high",
+            "anth/opus/latest": "anthropic/claude-opus-5-10",
+            "openrouter/anthropic/claude-opus-*": "openrouter/anthropic/claude-opus-5.8",
+            "open/gpt/latest": None,
+            "anthropic/pus/latest": None,
+        }
+        for spec, want in cases.items():
+            cfg = mod._parse_advisor_spec(spec)
+            chain = mod._resolve_role_chain(self._ctx(available), cfg, "advisor")
+            got = mod._format_advisor_spec(chain[0]) if chain else None
+            self.assertEqual(got, want, spec)
+        # Availability unknown: skipped, so the executor answers.
+        cfg = mod._parse_advisor_spec("anthropic/claude-opus-*")
+        self.assertEqual(mod._resolve_role_chain(self._ctx([]), cfg, "advisor"), [])
+
     def test_configured_model_available_used_as_is(self):
         mod = self._mod(advisor={"provider": "anthropic", "model": "claude-fable-5"})
         available = [

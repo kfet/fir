@@ -134,7 +134,7 @@ func StaleDefaultPinFor(sm *config.SettingsManager, reg *ModelRegistry) *StaleDe
 		return nil
 	}
 	provider, modelID, scope, path := sm.DefaultModelPin()
-	if provider == "" || modelID == "" {
+	if provider == "" || modelID == "" || IsSelector(modelID) { // a selector follows by itself
 		return nil
 	}
 	return CheckStaleDefaultPin(StaleDefaultPinInput{

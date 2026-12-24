@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- Model selectors: `defaultModel` in settings.json, `--model`, and every model in `aside.json` accept `anthropic/claude-opus-*` or `anthropic/opus/latest` and follow the newest live model of that family. In settings.json the provider can also stay in `defaultProvider`.
+- ACP: fir sends `config_option_update` when the model list of a live session changes, so clients need not poll `session/options`.
+
+### Fixed
+- Long-lived sessions refresh the providers' live model lists every hour. Before, a model released after the session started stayed hidden until `/reload`.
+- ACP: a released session stops its hourly catalog refresh; before, the goroutine ran until fir exited.
+
 ## [1.89.0] - 2026-12-17
 
 ### Added

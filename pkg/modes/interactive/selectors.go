@@ -43,10 +43,7 @@ func (m *InteractiveMode) showSelector(create func(done func()) (component tui.C
 
 func (m *InteractiveMode) showModelSelector(initialSearch string) {
 	m.showSelector(func(done func()) (tui.Component, tui.Component) {
-		var defaultModel *ai.Model
-		if dm := m.settings.GetDefaultModel(); dm != "" {
-			defaultModel = m.session.ModelRegistryRef().Find(m.settings.GetDefaultProvider(), dm)
-		}
+		defaultModel := m.session.ModelRegistryRef().ResolveModelRef(m.settings.GetDefaultProvider(), m.settings.GetDefaultModel())
 		selector := components.NewModelSelectorComponent(
 			m.session.Model(),
 			defaultModel,

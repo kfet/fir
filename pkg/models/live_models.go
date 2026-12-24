@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -266,6 +267,7 @@ func (r *ModelRegistry) fetchOAuthModels(ctx context.Context, providerID string,
 
 	state.set(ids, models)
 	r.saveLiveCache(cacheDir, providerID, ids, models)
+	r.changed()
 	firlog.Debug("live model list for OAuth provider %s: %d models", providerID, len(models))
 }
 
@@ -318,6 +320,7 @@ func (r *ModelRegistry) fetchLiveModels(ctx context.Context, provider string, li
 	// Persist before set: done then also means the cache write finished.
 	r.saveLiveCache(cacheDir, provider, ids, models)
 	state.set(ids, models)
+	r.changed()
 	firlog.Debug("live model list for %s: %d models", provider, len(models))
 }
 
@@ -412,6 +415,47 @@ func (r *ModelRegistry) RefreshLive(ctx context.Context) {
 	}
 
 	r.StartLiveModelFetch(ctx, cacheDir, extReady)
+}
+
+// updateLiveLists brings each known live model list up to date: from the disk
+// cache while that is fresh (another session or process fetched it), else from
+// the provider. Without it, a model released after the session started stays
+// filtered out by the old list. On a failure the old list stays in use.
+func (r *ModelRegistry) updateLiveLists(ctx context.Context) {
+	r.liveModelsMu.RLock()
+	cacheDir := r.liveCacheDir
+	old := maps.Clone(r.liveModels)
+	r.liveModelsMu.RUnlock()
+
+	oauth := make(map[string]ai.OAuthProvider)
+	for _, p := range r.authStorage.GetOAuthProviders() {
+		oauth[p.ID()] = p
+	}
+	for provider, state := range old {
+		if ids, cached, ok := r.loadLiveCache(cacheDir, provider); ok {
+			state.set(ids, cached)
+			r.changed()
+			continue
+		}
+		next := newLiveModelState()
+		if cred := r.authStorage.Get(provider); cred != nil && cred.Type == auth.CredentialTypeOAuth {
+			if p := oauth[provider]; p != nil {
+				r.fetchOAuthModels(ctx, provider, p, auth.AuthCredToOAuthCreds(cred), next, cacheDir)
+			}
+		} else if lister := GetModelLister(provider); lister != nil {
+			r.fetchLiveModels(ctx, provider, lister, next, cacheDir)
+		}
+		if !next.hasData() {
+			continue
+		}
+		r.liveModelsMu.Lock()
+		// A concurrent RefreshLive may have replaced the state: keep its newer one.
+		if r.liveModels[provider] == state {
+			r.liveModels[provider] = next
+		}
+		r.liveModelsMu.Unlock()
+		r.changed()
+	}
 }
 
 // WaitForLiveFetch blocks until all in-flight live model fetches complete

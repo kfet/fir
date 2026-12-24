@@ -60,6 +60,9 @@ func (pa *firAgent) teardownSession(ctx context.Context, sessionID string, entry
 	if entry.mcpManager != nil {
 		_ = entry.mcpManager.Close()
 	}
+	if entry.cancel != nil {
+		entry.cancel()
+	}
 }
 
 // removeSession atomically removes sessionID from the map and returns the

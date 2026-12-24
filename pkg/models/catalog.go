@@ -616,6 +616,7 @@ func (r *ModelRegistry) StartCatalogOverlayFetch(ctx context.Context) {
 				return
 			case <-ticker.C:
 				r.refreshAndApplyCatalog(ctx)
+				r.updateLiveLists(ctx)
 			}
 		}
 	}()

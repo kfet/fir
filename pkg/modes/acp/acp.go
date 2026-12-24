@@ -63,10 +63,13 @@ type firSession struct {
 	messageID       atomic.Value // string: messageId of the assistant message being streamed
 	resumeMu        sync.Mutex
 	lastResumeList  []store.SessionListInfo
-	configAccessor  thinkingAccessor          // nil → use session (for testing)
-	mcpManager      *mcp.Manager              // nil if no MCP servers configured; used for Close()
-	mcpStatus       func() []mcp.ServerStatus // status callback for /session display
-	extReady        chan struct{}             // closed when async extension setup completes
+	configAccessor  thinkingAccessor            // nil → use session (for testing)
+	mcpManager      *mcp.Manager                // nil if no MCP servers configured; used for Close()
+	mcpStatus       func() []mcp.ServerStatus   // status callback for /session display
+	extReady        chan struct{}               // closed when async extension setup completes
+	modelsMu        sync.Mutex                  // guards sentModels and the order of its updates
+	sentModels      []SessionConfigSelectOption // model list the client has; nil before the first
+	cancel          context.CancelFunc          // stops the session's background work; nil in tests
 	// lastActiveNs is the UnixNano timestamp of the last activity on this
 	// session (creation or a prompt). Accessed atomically. The idle reaper
 	// uses it to decide when a session has been idle longer than the TTL.
@@ -300,6 +303,7 @@ func (pa *firAgent) createSession(ctx context.Context, sessionID, cwd, transcrip
 	}
 
 	modelRegistry := models.NewModelRegistry(authStorage, filepath.Join(agentDir, "models.json"))
+	modelRegistry.SetOnChange(func() { pa.sendModelsIfChanged(sessionID) })
 	settingsManager := config.NewSettingsManager(cwd, agentDir)
 
 	// Create tools — use ACP delegation based on client capabilities.
@@ -334,7 +338,8 @@ func (pa *firAgent) createSession(ctx context.Context, sessionID, cwd, transcrip
 	// returns — would kill every still-connecting MCP server with "context
 	// canceled". Keep values, drop cancellation.
 	elicitFn, elicitModes := mcpElicitation(pa.conn, sessionID, caps.Elicitation)
-	result, err := session.Setup(context.WithoutCancel(ctx), session.SetupOptions{
+	bgCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	result, err := session.Setup(bgCtx, session.SetupOptions{
 		Cwd:                   cwd,
 		AgentDir:              agentDir,
 		AuthStorage:           authStorage,
@@ -363,10 +368,12 @@ func (pa *firAgent) createSession(ctx context.Context, sessionID, cwd, transcrip
 		},
 	})
 	if err != nil {
+		cancel()
 		return nil, false, err
 	}
 
 	entry := &firSession{
+		cancel:          cancel,
 		session:         result.Session,
 		modelRegistry:   result.ModelRegistry,
 		settingsManager: result.SettingsManager,

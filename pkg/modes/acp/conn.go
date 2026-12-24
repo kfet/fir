@@ -208,7 +208,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			pa.mu.Unlock()
 			if ok {
 				applyInitialConfigOptions(string(resp.SessionId), entry, initOpts)
-				respMap["configOptions"] = buildConfigOptions(entry)
+				respMap["configOptions"] = configOptionsForClient(entry)
 				if m := entry.session.Model(); m != nil {
 					respMap["models"] = BuildModelState(entry.modelRegistry, m)
 				}
@@ -380,7 +380,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			applyInitialConfigOptions(childID, entry, initOpts)
 			respMap := map[string]any{
 				"sessionId":     childID,
-				"configOptions": buildConfigOptions(entry),
+				"configOptions": configOptionsForClient(entry),
 			}
 			if m := entry.session.Model(); m != nil {
 				respMap["models"] = BuildModelState(entry.modelRegistry, m)
@@ -443,7 +443,7 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 			pa.mu.Unlock()
 			if ok {
 				applyInitialConfigOptions(sid, entry, initOpts)
-				respMap["configOptions"] = buildConfigOptions(entry)
+				respMap["configOptions"] = configOptionsForClient(entry)
 				if m := entry.session.Model(); m != nil {
 					respMap["models"] = BuildModelState(entry.modelRegistry, m)
 				}

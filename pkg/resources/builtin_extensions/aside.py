@@ -126,6 +126,10 @@ only an explicit ``"off"`` — or no available model — makes strong fall back
 to self with a note. Every choice is logged to session data
 (``aside.advisor.log``) and the ``aside/advisor-mode`` card.
 
+Any model in aside.json can be a selector for the newest model of a family:
+``"<provider>/<family>-*[:effort]"`` or ``"<provider>/<family>/latest"``. It is
+resolved against the live models on every call.
+
 Delegate de-escalation
 ----------------------
 
@@ -632,6 +636,54 @@ def _normalise_chain(
     return []
 
 
+def _parse_version(text: str) -> tuple[int, ...] | None:
+    """Read ``5``, ``5-6`` or ``5.6``; None for anything else (dates, variants)."""
+    parts = text.replace("-", ".").split(".")
+    if not all(re.fullmatch(r"[0-9]{1,3}", p) for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _is_selector(model: str) -> bool:
+    """True when a spec's model part means "the newest of a family"."""
+    return "*" in model or model.lower().endswith("/latest")
+
+
+def _latest_model(spec: dict[str, str], available: list[dict]) -> dict[str, str] | None:
+    """Resolve a selector spec to the newest matching live model.
+
+    Same rules as fir's Go resolver (pkg/models/selector.go):
+    ``<provider>/<name>-*`` (one ``*`` where the version is) or
+    ``<provider>/<family>/latest`` (provider or unique prefix, family). Returns None
+    when nothing matches or availability is unknown.
+    """
+    prov, model = spec["provider"].lower(), spec["model"].lower()
+    if "*" in model:
+        before, _, after = model.partition("*")
+        pattern = re.escape(before) + r"(.*)" + re.escape(after)
+    else:
+        family = model[: -len("/latest")]
+        pattern = r"(?:.*-)?" + re.escape(family) + r"-(.*)"
+        names = {str(m.get("provider", "")).lower() for m in available}
+        if prov not in names:
+            fits = [n for n in names if n.startswith(prov)]
+            if len(fits) != 1:
+                return None
+            prov = fits[0]
+    best: dict | None = None
+    best_version: tuple[int, ...] = ()
+    for m in available:
+        if str(m.get("provider", "")).lower() != prov:
+            continue
+        match = re.fullmatch(pattern, str(m.get("id", "")).lower())
+        version = _parse_version(match.group(1)) if match else None
+        if version is not None and version > best_version:
+            best, best_version = m, version
+    if best is None:
+        return None
+    return {**spec, "provider": best["provider"], "model": best["id"]}
+
+
 def _resolve_role_chain(
     ctx: fir_ext.Context,
     cfg: dict[str, str] | list | None,
@@ -657,6 +709,11 @@ def _resolve_role_chain(
     out: list[dict[str, str]] = []
     seen: set[str] = set()
     for spec in specs:
+        if _is_selector(spec["model"]):
+            latest = _latest_model(spec, available)
+            if latest is None:
+                continue
+            spec = latest
         # When availability is unknown ([]), _degrade_role can't rank a live
         # sibling, so it would return a cooling-off model unchanged and we'd
         # re-probe it every call. Skip it here. (When availability IS known,
