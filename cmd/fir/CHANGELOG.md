@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.91.0] - 2026-12-24
+
 ### Added
 - The agent sees its own provider errors: after a failed turn the next request has a note with the error text, and `agent_introspect` lists the last five in `providerErrors`.
+
+### Changed
+- Model catalog regenerated: 1 model with changed pricing/limits.
 
 ### Fixed
 - When a provider rejects a request because of an image, fir replaces the image with a note and tries again one time. Before, the image stayed in the history and every later turn failed. The saved session keeps the image.
