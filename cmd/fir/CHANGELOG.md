@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+## [1.90.0] - 2026-12-24
+
 ### Added
 - Model selectors: `defaultModel` in settings.json, `--model`, and every model in `aside.json` accept `anthropic/claude-opus-*` or `anthropic/opus/latest` and follow the newest live model of that family. In settings.json the provider can also stay in `defaultProvider`.
 - ACP: fir sends `config_option_update` when the model list of a live session changes, so clients need not poll `session/options`.
+
+### Changed
+- Model catalog regenerated: added `amazon-bedrock/eu.anthropic.claude-fable-5-2`, `amazon-bedrock/global.anthropic.claude-opus-5-6`, `amazon-bedrock/global.anthropic.claude-sonnet-5-6`, `amazon-bedrock/in.anthropic.claude-sonnet-5-6`, `amazon-bedrock/us.anthropic.claude-opus-5-6`, `amazon-bedrock/us.anthropic.claude-sonnet-5-6`, `anthropic/claude-opus-5-6`, `anthropic/claude-sonnet-5-6` +24 more (+42 on aggregators); removed `github-copilot/mai-code-1.1-flash`, `google/gemini-3.1-flash-lite-image`, `groq/llama-3.1-8b-instant`, `groq/llama-3.3-70b-versatile`, `huggingface/Qwen/Qwen3.8-Flash-Next`, `huggingface/inclusionAI/Ling-3.0-flash`, `huggingface/inclusionAI/Ling-3.0-flash-VL`, `opencode-go/subq-savant-1.4-free` +1 more (+13 on aggregators); 87 model(s) with changed pricing/limits.
 
 ### Fixed
 - Long-lived sessions refresh the providers' live model lists every hour. Before, a model released after the session started stayed hidden until `/reload`.

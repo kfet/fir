@@ -674,26 +674,28 @@ func TestEmbeddedCatalogIsCanonical(t *testing.T) {
 }
 
 // The configured default is an anchor that follows its product line: the
-// built-in catalog already carries claude-opus-5-5, so the anchor
-// claude-opus-5 (and its Bedrock us. equivalent) resolves to it with no edit.
+// anchor claude-opus-5 (and its Bedrock us. equivalent) resolves to the newest
+// Opus in the built-in catalog with no edit. The test names no newest version,
+// so a catalog update cannot break it.
 func TestDefaultModelForProviderFollowsProductLine(t *testing.T) {
 	r := newCatalogTestRegistry(t, t.TempDir(), "")
 	for _, tt := range []struct {
-		p      ai.Provider
-		anchor string
-		want   string
+		p        ai.Provider
+		anchor   string
+		selector string
 	}{
-		{ai.ProviderAnthropic, "claude-opus-5", "claude-opus-5-5"},
-		{ai.ProviderAmazonBedrock, "us.anthropic.claude-opus-5", "us.anthropic.claude-opus-5-5"},
+		{ai.ProviderAnthropic, "claude-opus-5", "anthropic/claude-opus-*"},
+		{ai.ProviderAmazonBedrock, "us.anthropic.claude-opus-5", "amazon-bedrock/us.anthropic.claude-opus-*"},
 	} {
-		if r.Find(string(tt.p), tt.want) == nil {
-			t.Skipf("%s/%s not in built-in catalog", tt.p, tt.want)
+		newest := LatestModel(r.GetAll(), tt.selector)
+		if newest == nil || newest.ID == tt.anchor {
+			t.Skipf("no model newer than %s in the built-in catalog", tt.anchor)
 		}
 		if got := r.defaultAnchor(tt.p); got != tt.anchor {
 			t.Skipf("anchor for %s is %q, test assumes %q", tt.p, got, tt.anchor)
 		}
-		if got := r.DefaultModelForProvider(tt.p); got != tt.want {
-			t.Errorf("DefaultModelForProvider(%s) = %q, want %q", tt.p, got, tt.want)
+		if got := r.DefaultModelForProvider(tt.p); got != newest.ID {
+			t.Errorf("DefaultModelForProvider(%s) = %q, want %q", tt.p, got, newest.ID)
 		}
 	}
 }
@@ -702,8 +704,8 @@ func TestDefaultModelForProviderFollowsProductLine(t *testing.T) {
 // generation the account cannot use must not become the default.
 func TestDefaultModelForProviderRespectsLiveList(t *testing.T) {
 	r := newCatalogTestRegistry(t, t.TempDir(), "")
-	if r.DefaultModelForProvider(ai.ProviderAnthropic) != "claude-opus-5-5" {
-		t.Skip("built-in catalog lacks claude-opus-5-5")
+	if r.defaultAnchor(ai.ProviderAnthropic) != "claude-opus-5" || r.DefaultModelForProvider(ai.ProviderAnthropic) == "claude-opus-5" {
+		t.Skip("the built-in catalog has no advance from claude-opus-5")
 	}
 	state := newLiveModelState()
 	state.set([]string{"claude-opus-5"}, nil)
