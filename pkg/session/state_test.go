@@ -238,7 +238,7 @@ func TestSessionState_SwitchIgnoresStaleHandle(t *testing.T) {
 }
 
 func TestMergeMCPKeepsConfiguredFiles(t *testing.T) {
-	files := &mcp.FilesConfig{Enabled: true, AutoApprove: true}
+	files := &mcp.FilesConfig{AutoApprove: true}
 	base := map[string]mcp.ServerConfig{
 		"relay": {Command: "old", Files: files},
 		"other": {Command: "x"},
@@ -251,7 +251,7 @@ func TestMergeMCPKeepsConfiguredFiles(t *testing.T) {
 	if r.URL != "http://injected" || r.Command != "" || r.Transport != "streamable" {
 		t.Fatalf("transport not from overlay: %+v", r)
 	}
-	if r.Files == nil || !r.Files.Enabled || !r.Files.AutoApprove {
+	if r.Files == nil || !r.Files.AutoApprove {
 		t.Fatalf("configured Files dropped: %+v", r.Files)
 	}
 	if r.Files == files {
@@ -261,7 +261,7 @@ func TestMergeMCPKeepsConfiguredFiles(t *testing.T) {
 		t.Fatal("unrelated server lost")
 	}
 	// An overlay's own Files wins.
-	own := &mcp.FilesConfig{Enabled: false}
+	own := &mcp.FilesConfig{}
 	got = mergeMCP(base, map[string]mcp.ServerConfig{"relay": {URL: "u", Files: own}})
 	if got["relay"].Files != own {
 		t.Fatal("overlay Files overridden")

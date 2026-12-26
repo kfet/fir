@@ -1,6 +1,6 @@
 package mcp
 
-// Client side of the draft MCP files extension (io.modelcontextprotocol/files,
+// Client side of the MCP files extension (io.modelcontextprotocol/files,
 // https://github.com/modelcontextprotocol/experimental-ext-file-uploads).
 //
 // The model never sees file bytes or transfer targets. A tool argument the

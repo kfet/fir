@@ -71,10 +71,10 @@ type ServerConfig struct {
 	// model. Extensions still reach them through list_tools/call_tool,
 	// e.g. a lazy toolbox that searches and calls them on demand.
 	Deferred bool `json:"deferred,omitempty"`
-	// Files opts this server into the experimental, draft MCP files
+	// Files holds optional settings for the MCP files
 	// extension (io.modelcontextprotocol/files): file uploads and downloads
-	// that never pass through the model. Absent (the default) means off.
-	// See FilesConfig.
+	// that never pass through the model. fir uses the extension with every
+	// server that advertises it; no setting turns it on. See FilesConfig.
 	Files *FilesConfig `json:"files,omitempty"`
 	// DisableSkills stops fir from using the MCP skills extension
 	// (io.modelcontextprotocol/skills) with this server. By default, when a
@@ -89,20 +89,18 @@ type ServerConfig struct {
 	DisableTasks bool `json:"disableTasks,omitempty"`
 }
 
-// FilesConfig configures the experimental MCP files extension for one
-// server. The extension is used only when Enabled is true, the server
-// advertises io.modelcontextprotocol/files and the session speaks protocol
+// FilesConfig holds the optional MCP files extension settings of one server.
+// The extension itself needs no setting: fir uses it with every server that
+// advertises io.modelcontextprotocol/files in a session that speaks protocol
 // revision 2026-07-28 or later.
 //
-// When on, a tool argument the server marks with x-mcp-file is shown to the
+// A tool argument the server marks with x-mcp-file is shown to the
 // model as {"path": "<local file>"}. fir reads that file, sends it inline or
 // uploads it to the target the server names, and retries the call; the model
 // never sees the bytes or the upload URL. Files a tool returns as download
 // targets are fetched into a private per-session directory and their local
 // paths are appended to the tool result.
 type FilesConfig struct {
-	// Enabled turns the extension on for this server.
-	Enabled bool `json:"enabled"`
 	// AutoApprove sends local files to this server without asking. Without
 	// it, every file is approved through the front end's permission prompt
 	// (ACP session/request_permission); a session with no prompt — headless

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- MCP files needs no config: fir uses the extension with every server that advertises it, also one an ACP client injects. The `files.enabled` key is gone and is ignored in old configs. `autoApprove`, `allowedOrigins` and `maxDownloadBytes` stay optional. fir still asks before it sends a local file, and refuses when the session has no prompt.
+
 ## [1.91.0] - 2026-12-24
 
 ### Added

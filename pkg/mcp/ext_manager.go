@@ -66,13 +66,11 @@ func (m *Manager) elicitationFor() (ElicitFn, *sdk.ElicitationCapabilities) {
 }
 
 // clientCapabilities is what fir declares to server name: the SDK default
-// (roots with listChanged), the files and tasks extensions when on, and the
+// (roots with listChanged), the files extension, the tasks extension when on, and the
 // elicitation modes of the installed front end.
 func clientCapabilities(cfg ServerConfig, elicitCaps *sdk.ElicitationCapabilities) *sdk.ClientCapabilities {
 	caps := &sdk.ClientCapabilities{RootsV2: &sdk.RootCapabilities{ListChanged: true}}
-	if filesEnabled(cfg) {
-		caps.AddExtension(FilesExtensionID, filesClientCaps())
-	}
+	caps.AddExtension(FilesExtensionID, filesClientCaps())
 	if !cfg.DisableTasks {
 		caps.AddExtension(TasksExtensionID, map[string]any{})
 	}

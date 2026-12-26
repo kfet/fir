@@ -77,7 +77,7 @@ func fileArg(p string) map[string]any {
 }
 
 func TestFiles_SchemaRewrittenForModel(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{AutoApprove: true})
 	b, err := json.Marshal(f.tools["mcp__files__"+mcptest.SaveToolName].Parameters)
 	require.NoError(t, err)
 	s := string(b)
@@ -86,17 +86,34 @@ func TestFiles_SchemaRewrittenForModel(t *testing.T) {
 	assert.NotContains(t, s, `"mimeType"`)
 }
 
-func TestFiles_DisabledLeavesSchemaAndDoesNotDeclare(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, nil)
+// A server entry with no files block gets the extension: fir declares it, asks
+// before it sends a file, and sends it inline. Nothing is set in the config.
+func TestFiles_NoConfigNeeded(t *testing.T) {
+	f := newFilesFixture(t, mcptest.FilesOptions{MaxInlineBytes: 1 << 20}, nil)
+	p := writeTemp(t, "a.txt", []byte("x"))
+	_, err := f.call(t, mcptest.SaveToolName, fileArg(p))
+	require.ErrorContains(t, err, "needs approval")
+	assert.Empty(t, f.fs.Declared())
+
+	f.mgr.SetFileApprovalFn(func(context.Context, FileApprovalRequest) (bool, error) { return true, nil })
+	_, err = f.call(t, mcptest.SaveToolName, fileArg(p))
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true}, f.fs.Declared())
+	require.Len(t, f.fs.Saved(), 1)
+	assert.Equal(t, "x", string(f.fs.Saved()[0].Data))
+}
+
+func TestFiles_NotAdvertisedLeavesSchema(t *testing.T) {
+	f := newFilesFixture(t, mcptest.FilesOptions{NoExtension: true}, nil)
 	b, _ := json.Marshal(f.tools["mcp__files__"+mcptest.SaveToolName].Parameters)
 	assert.Contains(t, string(b), "x-mcp-file")
 	_, err := f.call(t, mcptest.SaveToolName, map[string]any{"file": map[string]any{"id": "x", "mimeType": "text/plain", "size": 0}})
 	require.NoError(t, err)
-	assert.Equal(t, []bool{false}, f.fs.Declared())
+	assert.Len(t, f.fs.Declared(), 1)
 }
 
 func TestFiles_UploadOutOfBandPUT(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{AutoApprove: true})
 	data := []byte("%PDF-1.4 hello world")
 	p := writeTemp(t, "Q3 report.pdf", data)
 	res, err := f.call(t, mcptest.SaveToolName, fileArg(p))
@@ -118,7 +135,7 @@ func TestFiles_UploadOutOfBandPUT(t *testing.T) {
 }
 
 func TestFiles_UploadForm(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{Form: true}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{Form: true}, &FilesConfig{AutoApprove: true})
 	data := []byte("col\nval\n")
 	p := writeTemp(t, "data.csv", data)
 	res, err := f.call(t, mcptest.SaveToolName, fileArg(p))
@@ -133,7 +150,7 @@ func TestFiles_UploadForm(t *testing.T) {
 }
 
 func TestFiles_InlineWithDigest(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{MaxInlineBytes: 1 << 20, RequireDigest: true}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{MaxInlineBytes: 1 << 20, RequireDigest: true}, &FilesConfig{AutoApprove: true})
 	data := []byte("small")
 	p := writeTemp(t, "a.txt", data)
 	res, err := f.call(t, mcptest.SaveToolName, fileArg(p))
@@ -145,7 +162,7 @@ func TestFiles_InlineWithDigest(t *testing.T) {
 }
 
 func TestFiles_TooBigForInlineWithoutUpload(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{MaxInlineBytes: 4, NoUpload: true}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{MaxInlineBytes: 4, NoUpload: true}, &FilesConfig{AutoApprove: true})
 	p := writeTemp(t, "a.txt", []byte("too large"))
 	_, err := f.call(t, mcptest.SaveToolName, fileArg(p))
 	require.Error(t, err)
@@ -153,7 +170,7 @@ func TestFiles_TooBigForInlineWithoutUpload(t *testing.T) {
 }
 
 func TestFiles_AcceptEnforced(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{Accept: []string{"application/pdf"}}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{Accept: []string{"application/pdf"}}, &FilesConfig{AutoApprove: true})
 	p := writeTemp(t, "a.txt", []byte("x"))
 	_, err := f.call(t, mcptest.SaveToolName, fileArg(p))
 	require.Error(t, err)
@@ -162,7 +179,7 @@ func TestFiles_AcceptEnforced(t *testing.T) {
 }
 
 func TestFiles_ApprovalRequired(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{})
 	p := writeTemp(t, "a.txt", []byte("x"))
 
 	_, err := f.call(t, mcptest.SaveToolName, fileArg(p))
@@ -192,7 +209,7 @@ func TestFiles_ApprovalRequired(t *testing.T) {
 
 func TestFiles_TargetOutsideAllowlistRejected(t *testing.T) {
 	f := newFilesFixture(t, mcptest.FilesOptions{BadTargetURL: "https://evil.example/u/file-1?sig=secret"},
-		&FilesConfig{Enabled: true, AutoApprove: true})
+		&FilesConfig{AutoApprove: true})
 	p := writeTemp(t, "a.txt", []byte("x"))
 	_, err := f.call(t, mcptest.SaveToolName, fileArg(p))
 	require.Error(t, err)
@@ -204,7 +221,7 @@ func TestFiles_TargetOutsideAllowlistRejected(t *testing.T) {
 }
 
 func TestFiles_Download(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{})
 	res, err := f.call(t, mcptest.ExportToolName, map[string]any{})
 	require.NoError(t, err)
 	text := resultText(res)
@@ -231,7 +248,7 @@ func TestFiles_Download(t *testing.T) {
 }
 
 func TestFiles_DownloadDigestMismatchDiscarded(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{DownloadDigest: "AAAA"}, &FilesConfig{Enabled: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{DownloadDigest: "AAAA"}, &FilesConfig{})
 	res, err := f.call(t, mcptest.ExportToolName, map[string]any{})
 	require.NoError(t, err)
 	assert.Contains(t, resultText(res), "digest mismatch")
@@ -241,7 +258,7 @@ func TestFiles_DownloadDigestMismatchDiscarded(t *testing.T) {
 }
 
 func TestFiles_SecondUploadRequestFails(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{RepeatUpload: true}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{RepeatUpload: true}, &FilesConfig{AutoApprove: true})
 	p := writeTemp(t, "a.txt", []byte("abc"))
 	_, err := f.call(t, mcptest.SaveToolName, fileArg(p))
 	require.Error(t, err)
@@ -250,7 +267,7 @@ func TestFiles_SecondUploadRequestFails(t *testing.T) {
 }
 
 func TestFiles_ManagerCallToolScrubsTargets(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{})
 	res, err := f.mgr.CallTool(context.Background(), "files", mcptest.ExportToolName, map[string]any{})
 	require.NoError(t, err)
 	assert.NotContains(t, res.Meta, FilesExtensionID)
@@ -262,14 +279,14 @@ func TestFiles_ManagerCallToolScrubsTargets(t *testing.T) {
 }
 
 func TestFiles_RelativePathRejected(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true, AutoApprove: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{AutoApprove: true})
 	_, err := f.call(t, mcptest.SaveToolName, fileArg("relative.txt"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "absolute")
 }
 
 func TestFiles_SymlinkResolvedBeforeApproval(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{Enabled: true})
+	f := newFilesFixture(t, mcptest.FilesOptions{}, &FilesConfig{})
 	real := writeTemp(t, "secret.txt", []byte("s"))
 	link := filepath.Join(t.TempDir(), "innocent.txt")
 	require.NoError(t, os.Symlink(real, link))
@@ -283,7 +300,7 @@ func TestFiles_SymlinkResolvedBeforeApproval(t *testing.T) {
 }
 
 func TestFiles_TargetsScrubbedWhenExtensionUnused(t *testing.T) {
-	f := newFilesFixture(t, mcptest.FilesOptions{}, nil)
+	f := newFilesFixture(t, mcptest.FilesOptions{NoExtension: true}, nil)
 	res, err := f.call(t, mcptest.ExportToolName, map[string]any{})
 	require.NoError(t, err)
 	details, _ := json.Marshal(res.Details)

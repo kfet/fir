@@ -37,22 +37,24 @@ func (m *Manager) filesDirPath() (string, error) {
 	return m.filesDir, m.filesDirErr
 }
 
-func filesEnabled(cfg ServerConfig) bool { return cfg.Files != nil && cfg.Files.Enabled }
-
 // filesEnvFor returns the files context for a server session, or nil when
-// the extension is off for it: not enabled in config, not advertised by the
-// server, or a protocol revision before 2026-07-28.
+// the extension is off for it: not advertised by the server, or a protocol
+// revision before 2026-07-28.
 func (m *Manager) filesEnvFor(name string, cfg ServerConfig, session *sdk.ClientSession) *filesEnv {
-	if !filesEnabled(cfg) || session == nil {
+	if session == nil {
 		return nil
 	}
 	sf, ok := parseServerFiles(session.InitializeResult())
 	if !ok {
 		return nil
 	}
+	var fc FilesConfig
+	if cfg.Files != nil {
+		fc = *cfg.Files
+	}
 	fx := &filesEnv{
 		server:   name,
-		cfg:      *cfg.Files,
+		cfg:      fc,
 		sf:       sf,
 		approve:  m.loadFileApproval,
 		dir:      m.filesDirPath,

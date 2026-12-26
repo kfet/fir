@@ -32,6 +32,7 @@ const (
 type FilesOptions struct {
 	MaxInlineBytes int64 // advertised maxInlineBytes; 0 omits it
 	NoUpload       bool  // do not advertise upload
+	NoExtension    bool  // do not advertise the extension at all
 	Form           bool  // issue multipart POST form targets instead of PUT
 	Accept         []string
 	RequireDigest  bool
@@ -51,7 +52,7 @@ type SavedFile struct {
 	Inline         bool
 }
 
-// FilesServer is a fake MCP server implementing the server side of the draft
+// FilesServer is a fake MCP server implementing the server side of the
 // files extension, with its own HTTP storage (an httptest server on
 // loopback) for upload and download targets.
 type FilesServer struct {
@@ -79,7 +80,9 @@ func NewFilesServer(opts FilesOptions) *FilesServer {
 		settings["maxInlineBytes"] = opts.MaxInlineBytes
 	}
 	caps := &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}}
-	caps.AddExtension(FilesExt, settings)
+	if !opts.NoExtension {
+		caps.AddExtension(FilesExt, settings)
+	}
 	s := sdk.NewServer(&sdk.Implementation{Name: "files-srv", Version: "1"}, &sdk.ServerOptions{Capabilities: caps})
 
 	desc := map[string]any{}

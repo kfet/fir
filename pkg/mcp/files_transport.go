@@ -19,7 +19,7 @@ import (
 const uploadRequiredKey = "fir.files/uploadRequired"
 
 // wrapTransportForFiles wraps inner so upload_required results survive SDK
-// decoding. It is installed only for servers with files enabled.
+// decoding.
 func wrapTransportForFiles(inner sdk.Transport) sdk.Transport {
 	return &filesTransport{inner: inner}
 }

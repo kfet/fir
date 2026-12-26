@@ -1336,9 +1336,7 @@ func (m *Manager) dialOnce(ctx context.Context, name string, cfg ServerConfig) (
 	})
 
 	opts := m.clientOptions(name)
-	if filesEnabled(cfg) {
-		transport = wrapTransportForFiles(transport)
-	}
+	transport = wrapTransportForFiles(transport)
 	// Without a front end the SDK still gets a handler, so a server that
 	// elicits anyway is declined rather than errored, but fir does not
 	// advertise elicitation (extConnection strips it).
