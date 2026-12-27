@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [1.91.1] - 2026-12-26
+
 ### Changed
 - MCP files needs no config: fir uses the extension with every server that advertises it, also one an ACP client injects. The `files.enabled` key is gone and is ignored in old configs. `autoApprove`, `allowedOrigins` and `maxDownloadBytes` stay optional. fir still asks before it sends a local file, and refuses when the session has no prompt.
+- Model catalog regenerated: added `huggingface/tencent/Hy4.1-flash`, `opencode/subq-savant-1.4`, `opencode/subq-savant-1.5` (+9 on aggregators); removed `huggingface/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16`, `huggingface/thinkingmachines/Inkling-Small` (+5 on aggregators); 38 models with changed pricing/limits, among them google: gemini-4-argon, gemini-4-carbon; the rest on huggingface, opencode, openrouter and vercel-ai-gateway.
 
 ## [1.91.0] - 2026-12-24
 
