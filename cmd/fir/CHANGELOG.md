@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+- ACP `session/load` and `session/resume` of an unknown `sessionId` fail with session-not-found (-32001). Before, fir opened an empty session under that ID without an error.
+
+### Fixed
+- ACP `session/close` keeps the session resumable. Before, a client that closed an idle session and resumed it later got an empty session. Conversations that already lost their binding are found again on resume.
+- ACP `session/resume` after a handoff opens the current transcript, not the one from before the handoff.
+- ACP: fir no longer writes an extra empty session file each time it reopens a session.
+
 ## [1.91.1] - 2026-12-26
 
 ### Changed

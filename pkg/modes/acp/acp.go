@@ -327,9 +327,12 @@ func (pa *firAgent) createSession(ctx context.Context, sessionID, cwd, transcrip
 	firlog.Info("acp createSession: tools created", "count", len(toolList), "clientTerminal", useClientTerminal, "clientFs", useClientFs)
 
 	sessionDir := store.DefaultSessionDir(agentDir, cwd)
-	sessionStore, forked := store.NewSessionStore(cwd, sessionDir), false
-	if transcript != "" && fileExists(transcript) {
+	var sessionStore *store.SessionStore
+	forked := false
+	if fileExists(transcript) {
 		sessionStore, forked = store.OpenSessionStore(transcript, sessionDir)
+	} else {
+		sessionStore = store.NewSessionStore(cwd, sessionDir)
 	}
 
 	// The session outlives the request that creates it. Setup hands ctx to

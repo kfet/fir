@@ -543,40 +543,18 @@ func (pa *firAgent) resumeSessionLocal(ctx context.Context, params ResumeSession
 		params.SessionId = canonical
 	}
 	sessionPath := params.SessionId
-	createFreshInstead := false
 
 	// Check if sessionId looks like a UUID (not a file path).
 	if !isPathSessionID(params.SessionId) {
-		// Prefer the path the client named; else search known session dirs.
-		resolved := pa.resolveSessionFilePath(params.SessionId, cwd)
-		if resolved == "" && params.At != "" {
-			return ResumeSessionResponse{}, fmt.Errorf("session %q not found; cannot fork at %q", params.SessionId, params.At)
-		}
-		if resolved == "" {
-			// No matching session file — create a fresh session instead.
-			firlog.Info("session/resume: UUID not found, creating fresh session",
-				"sessionId", params.SessionId, "cwd", cwd)
-			createFreshInstead = true
-		} else {
-			sessionPath = resolved
+		sessionPath = pa.findTranscript(params.SessionId, cwd)
+		if sessionPath == "" {
+			// Never open an empty session under this ID: the client would
+			// lose the conversation and not know it.
+			return ResumeSessionResponse{}, newSessionNotFound(params.SessionId)
 		}
 	}
 
 	req := &clientSetup{cwd: params.Cwd, mcpServers: params.McpServers, meta: params.Meta}
-	if createFreshInstead {
-		// No transcript by that UUID. The saved config (if any) still knows
-		// the transcript for an ACP sessionID, which the store names by its
-		// own UUID; otherwise this starts a fresh session under that ID.
-		entry, _, err := pa.openSession(ctx, params.SessionId, req)
-		if err != nil {
-			return ResumeSessionResponse{}, err
-		}
-		var mdls interface{}
-		if m := entry.session.Model(); m != nil {
-			mdls = BuildModelState(entry.modelRegistry, m)
-		}
-		return ResumeSessionResponse{Models: mdls}, nil
-	}
 
 	absPath, err := filepath.Abs(sessionPath)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -53,6 +54,50 @@ func (pa *firAgent) resolveTranscript(sessionID string) string {
 			return t
 		}
 		return pa.migrateLegacyConfig(h)
+	}
+	return ""
+}
+
+// findTranscript returns the transcript a client means by the bare sessionID,
+// or "". The path the client named wins. Then comes the binding, because a
+// handoff moves it past the file that has the UUID in its name.
+func (pa *firAgent) findTranscript(sessionID, cwd string) string {
+	if h := pa.ids.hint(sessionID); h != "" {
+		if t := pa.resolveSessionFilePath(h, cwd); t != "" {
+			return t
+		}
+	}
+	if t := pa.resolveTranscript(sessionID); t != "" {
+		return t
+	}
+	if t := pa.resolveSessionFilePath(sessionID, cwd); t != "" {
+		return t
+	}
+	return pa.transcriptBySavedHandle(sessionID, cwd)
+}
+
+// transcriptBySavedHandle finds the newest transcript of cwd whose saved state
+// names sessionID as its handle. It recovers a lost binding: a pruned one, or
+// one that fir v1.91.1 and older dropped on session/close.
+func (pa *firAgent) transcriptBySavedHandle(sessionID, cwd string) string {
+	if pa.agentDir == "" {
+		return ""
+	}
+	dir := store.SessionDirForCwd(pa.agentDir, cwd)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	// Names start with the creation time, so the last match is the newest.
+	for _, e := range slices.Backward(entries) {
+		if e.IsDir() || !store.IsTranscriptName(e.Name()) {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		if st, ok := session.LoadState(path); ok && st.Runtime.Handle == sessionID {
+			firlog.Info("acp: recovered lost session binding", "sessionId", sessionID)
+			return path
+		}
 	}
 	return ""
 }

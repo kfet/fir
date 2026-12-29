@@ -82,8 +82,8 @@ func (pa *firAgent) removeSession(sessionID string) (*firSession, bool) {
 
 // ReleaseSession handles the session/release method. It tears down and forgets
 // the named in-memory session, freeing its extension sidecars and MCP
-// subprocesses. The on-disk session file is left intact (it can be resumed
-// later). Returns the typed session-not-found error if the session is unknown.
+// subprocesses. The on-disk session file is left intact, but a prompt no longer
+// brings the session back. Returns the typed session-not-found error if the session is unknown.
 func (pa *firAgent) ReleaseSession(ctx context.Context, params ReleaseSessionRequest) (ReleaseSessionResponse, error) {
 	entry, ok := pa.removeSession(params.SessionId)
 	if !ok {
@@ -191,16 +191,22 @@ func (pa *firAgent) stopIdleReaper() {
 	pa.stopReaper = nil
 }
 
-// CloseSession handles the spec's session/close method, added to the Agent
-// interface in acp-go-sdk v0.13. Its contract — cancel any ongoing work and
-// free the session's resources — is exactly what fir's older, unstable
-// session/release already did, so this delegates rather than duplicating the
-// teardown. Both entry points remain: clients that speak session/release keep
-// working, and spec-conformant clients get session/close.
+// CloseSession handles the spec's session/close method: it cancels ongoing
+// work and frees the session's resources. Unlike session/release it keeps the
+// sessionId binding, so the client can resume the session later.
 func (pa *firAgent) CloseSession(ctx context.Context, params acpsdk.CloseSessionRequest) (acpsdk.CloseSessionResponse, error) {
-	_, err := pa.ReleaseSession(ctx, ReleaseSessionRequest{SessionId: string(params.SessionId)})
-	if err != nil {
-		return acpsdk.CloseSessionResponse{}, err
+	id := string(params.SessionId)
+	entry, ok := pa.removeSession(id)
+	if !ok {
+		if pa.canRehydrate(id) { // already reaped
+			return acpsdk.CloseSessionResponse{}, nil
+		}
+		return acpsdk.CloseSessionResponse{}, newSessionNotFound(id)
 	}
+	firlog.Info("acp session/close: tearing down", "sessionId", id)
+	if entry.session != nil {
+		entry.session.SaveState()
+	}
+	pa.teardownSession(ctx, id, entry)
 	return acpsdk.CloseSessionResponse{}, nil
 }

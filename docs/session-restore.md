@@ -92,8 +92,13 @@ ACP keeps only protocol behaviour (`pkg/modes/acp/restore.go`):
   the background and is advertised from its saved tool schemas until then;
   calls to a server that is down return a tool error. A client replaces its
   servers with `session/load` and fresh `mcpServers`.
-- `session/release`/`close` forget the handle; handles untouched for 30 days
-  are pruned.
+- `session/close` frees the session's resources and keeps the handle, so the
+  client can resume it. `session/release` also forgets the handle. Handles
+  untouched for 30 days are pruned.
+- `session/load`/`resume` of a `sessionId` with no handle searches the cwd's
+  transcripts for the newest one whose saved state names that handle. When
+  there is none, the request fails with session-not-found (-32001). It never
+  opens an empty session.
 - Legacy v1.24.0 `<agentDir>/acp-sessions/<hash>.json` configs are migrated to
   state + handle on first use of their `sessionId` and deleted; leftovers age
   out after 30 days.
