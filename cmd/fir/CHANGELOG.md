@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [1.91.2] - 2026-12-28
+
 ### Changed
 - ACP `session/load` and `session/resume` of an unknown `sessionId` fail with session-not-found (-32001). Before, fir opened an empty session under that ID without an error.
+- Model catalog regenerated: added 1 aggregator model; removed `huggingface/Qwen/Qwen3-30B-A3B-Instruct-2507` (+5 on aggregators); 35 models with changed pricing/limits.
 
 ### Fixed
 - ACP `session/close` keeps the session resumable. Before, a client that closed an idle session and resumed it later got an empty session. Conversations that already lost their binding are found again on resume.
