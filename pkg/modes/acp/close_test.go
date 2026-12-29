@@ -109,7 +109,7 @@ func TestResume_UnknownSession_TypedError(t *testing.T) {
 func TestResume_FollowsBindingAfterSwitch(t *testing.T) {
 	pa, cwd := newRehydrateAgent(t)
 	first := openNew(t, pa, "acp-sid-a", &clientSetup{cwd: cwd})
-	sid := first.session.SessionStore.GetSessionID()
+	sid, oldPath := first.session.SessionStore.GetSessionID(), first.session.SessionStore.GetSessionFile()
 	closeSession(t, pa, "acp-sid-a")
 	second := openNew(t, pa, "acp-sid-b", &clientSetup{cwd: cwd})
 	want := second.session.SessionStore.GetSessionFile()
@@ -117,7 +117,12 @@ func TestResume_FollowsBindingAfterSwitch(t *testing.T) {
 	if err := store.BindHandle(pa.agentDir, sid, want); err != nil {
 		t.Fatal(err)
 	}
-	if got := resumedTranscript(t, pa, sid, cwd); got != want {
-		t.Fatalf("resumed %q, want %q", got, want)
+	for _, id := range []string{sid, oldPath} {
+		if _, err := pa.resumeSessionLocal(context.Background(), ResumeSessionRequest{SessionId: id, Cwd: cwd}); err != nil {
+			t.Fatalf("session/resume %q: %v", id, err)
+		}
+		if got := pa.lookupSession(sid).session.SessionStore.GetSessionFile(); got != want {
+			t.Fatalf("resume %q opened %q, want %q", id, got, want)
+		}
 	}
 }

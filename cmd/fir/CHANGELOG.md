@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.91.3] - 2026-12-28
+
+### Fixed
+- ACP `session/resume` by transcript path after a handoff also opens the current transcript.
+
 ## [1.91.2] - 2026-12-28
 
 ### Changed

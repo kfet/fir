@@ -59,14 +59,9 @@ func (pa *firAgent) resolveTranscript(sessionID string) string {
 }
 
 // findTranscript returns the transcript a client means by the bare sessionID,
-// or "". The path the client named wins. Then comes the binding, because a
-// handoff moves it past the file that has the UUID in its name.
+// or "". The binding wins: a handoff moves it past the file that has the UUID
+// in its name.
 func (pa *firAgent) findTranscript(sessionID, cwd string) string {
-	if h := pa.ids.hint(sessionID); h != "" {
-		if t := pa.resolveSessionFilePath(h, cwd); t != "" {
-			return t
-		}
-	}
 	if t := pa.resolveTranscript(sessionID); t != "" {
 		return t
 	}
