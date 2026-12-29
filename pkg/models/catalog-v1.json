@@ -1,12 +1,36 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-28T02:01:33Z",
+  "generatedAt": "2026-12-29T02:01:23Z",
   "clientVersions": {
     "claudeCode": "2.1.358"
   },
   "providers": {
+    "amazon-bedrock": {
+      "modelOverrides": {
+        "eu.mistral.pixtral-large-2502-v1:0": {
+          "contextWindow": 131072,
+          "maxTokens": 131072
+        },
+        "mistral.pixtral-large-2502-v1:0": {
+          "contextWindow": 131072,
+          "maxTokens": 131072
+        },
+        "us.mistral.pixtral-large-2502-v1:0": {
+          "contextWindow": 131072,
+          "maxTokens": 131072
+        }
+      }
+    },
     "huggingface": {
       "modelOverrides": {
+        "MiniMaxAI/MiniMax-M3.1-Flash": {
+          "cost": {
+            "input": 0.09,
+            "output": 0.38,
+            "cacheRead": 0.009,
+            "cacheWrite": 0
+          }
+        },
         "XiaomiMiMo/MiMo-V2.6-Flash-RL": {
           "cost": {
             "input": 0.14,
@@ -15,11 +39,41 @@
             "cacheWrite": 0
           }
         },
-        "openai/gpt-oss-20b": {
+        "deepseek-ai/DeepSeek-V3.2": {
+          "maxTokens": 32768
+        },
+        "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp": {
+          "maxTokens": 262144
+        },
+        "deepseek-ai/DeepSeek-V4-Pro": {
           "cost": {
-            "input": 0.03,
-            "output": 0.14,
-            "cacheRead": 0.015,
+            "input": 0.85866,
+            "output": 1.5217,
+            "cacheRead": 0.2,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemma-4-26B-A4B-it": {
+          "cost": {
+            "input": 0.06375,
+            "output": 0.19125,
+            "cacheRead": 0.031875,
+            "cacheWrite": 0
+          }
+        },
+        "google/gemma-4-31B-it": {
+          "cost": {
+            "input": 0.113,
+            "output": 0.189,
+            "cacheRead": 0.056,
+            "cacheWrite": 0
+          }
+        },
+        "meta-models/Muse-Glimmer-1.5-30B": {
+          "cost": {
+            "input": 0.27,
+            "output": 1.08,
+            "cacheRead": 0.036,
             "cacheWrite": 0
           }
         },
@@ -79,15 +133,6 @@
             "cacheWrite": 0
           }
         },
-        "deepseek/deepseek-v4.1-flash-1017": {
-          "cost": {
-            "input": 0.098,
-            "output": 0.294,
-            "cacheRead": 0.0029,
-            "cacheWrite": 0
-          },
-          "maxTokens": 393216
-        },
         "deepseek/deepseek-v4.1-flash-1214:batch": {
           "cost": {
             "input": 0.023,
@@ -96,11 +141,19 @@
             "cacheWrite": 0
           }
         },
+        "google/gemma-4-26b-a4b-it": {
+          "cost": {
+            "input": 0.06375,
+            "output": 0.19125,
+            "cacheRead": 0.031875,
+            "cacheWrite": 0
+          }
+        },
         "google/gemma-4-31b-it": {
           "cost": {
-            "input": 0.049,
-            "output": 0.082,
-            "cacheRead": 0.025,
+            "input": 0.08,
+            "output": 0.133,
+            "cacheRead": 0.04,
             "cacheWrite": 0
           }
         },
@@ -113,14 +166,13 @@
           },
           "maxTokens": 65536
         },
-        "meta/muse-glimmer-1.5": {
+        "inclusionai/ling-3.1-flash": {
           "cost": {
-            "input": 0.29,
+            "input": 0.4,
             "output": 1.2,
-            "cacheRead": 0.039,
+            "cacheRead": 0.08,
             "cacheWrite": 0
-          },
-          "maxTokens": 65536
+          }
         },
         "meta/muse-spark-open": {
           "maxTokens": 943718
@@ -149,6 +201,23 @@
             "cacheWrite": 0
           }
         },
+        "qwen/qwen3-235b-a22b-2507": {
+          "cost": {
+            "input": 0.09,
+            "output": 0.55,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "maxTokens": 16384
+        },
+        "qwen/qwen3-coder-30b-a3b-instruct": {
+          "cost": {
+            "input": 0.07,
+            "output": 0.28,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
         "qwen/qwen3.8-27b": {
           "cost": {
             "input": 0.06,
@@ -156,6 +225,9 @@
             "cacheRead": 0.059,
             "cacheWrite": 0
           }
+        },
+        "stepfun/step-5": {
+          "maxTokens": 943718
         },
         "tencent/hy4.1-flash:tee": {
           "cost": {
