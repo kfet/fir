@@ -160,7 +160,7 @@ test: tidy
 	go test ./...
 
 test-e2e: tidy
-	go test -v -count=1 -tags=e2e -timeout 120s ./tests/e2e/
+	go test -v -count=1 -tags=e2e -timeout 300s ./tests/e2e/
 
 test-cover: tidy
 	@mkdir -p $(BINDIR)

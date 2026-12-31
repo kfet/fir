@@ -28,6 +28,7 @@ jobs:
           GITLEAKS_VERSION: 8.30.1
       - run: make check-secrets
       - run: make all
+      - run: make test-e2e
       - name: Check tree is clean
         run: |
           if [ -n "$(git status --porcelain)" ]; then
