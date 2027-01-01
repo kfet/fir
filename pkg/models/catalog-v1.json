@@ -1,10 +1,50 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-31T02:01:26Z",
+  "generatedAt": "2027-01-01T12:53:14Z",
   "clientVersions": {
     "claudeCode": "2.1.358"
   },
   "providers": {
+    "amazon-bedrock": {
+      "models": [
+        {
+          "id": "global.moonshotai.kimi-k3.2-flash",
+          "name": "Kimi K3.2 Flash (Global)",
+          "api": "bedrock-converse-stream",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.36,
+            "output": 1.44,
+            "cacheRead": 0.0072,
+            "cacheWrite": 0.54
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 1048576
+        },
+        {
+          "id": "us.moonshotai.kimi-k3.2-flash",
+          "name": "Kimi K3.2 Flash (US)",
+          "api": "bedrock-converse-stream",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.396,
+            "output": 1.584,
+            "cacheRead": 0.00792,
+            "cacheWrite": 0.594
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 1048576
+        }
+      ]
+    },
     "huggingface": {
       "modelOverrides": {
         "LiquidAI/LFM2.5-24B-A2B": {
