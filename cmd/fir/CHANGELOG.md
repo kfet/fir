@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.91.4] - 2027-01-01
+
+### Changed
+- Model catalog regenerated: added `amazon-bedrock/global.moonshotai.kimi-k3.2-flash`, `amazon-bedrock/us.moonshotai.kimi-k3.2-flash`, `opencode/crux-alpha-free` (+1 on aggregators); removed `github-copilot/grok-4.5`, `opencode-go/glm-5.3-fast`, `opencode-go/kimi-k3.1-pro-fast`, `opencode/glm-5.3-fast`, `opencode/kimi-k3.1-pro-fast` (+4 on aggregators); 68 models with changed pricing/limits, all on huggingface, openrouter and vercel-ai-gateway.
+
 ### Fixed
 - `/reexec` and `/update` keep `/schedule` timers and other data that extensions save for the restart. Before, fir dropped it.
 - Interactive mode: fir exits when its terminal closes during `/reexec` or `/update`. Before, the new process could stay alive without a terminal.
