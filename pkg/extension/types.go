@@ -175,6 +175,7 @@ type restartSessionParams struct {
 type branchToParams struct {
 	EntryID string `json:"entry_id"`
 	Summary string `json:"summary"`
+	IfLeaf  string `json:"if_leaf,omitempty"`
 }
 
 // reloadExtensionParams maps to "reload_extension". Name is the extension to

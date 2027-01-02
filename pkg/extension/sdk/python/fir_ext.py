@@ -405,7 +405,7 @@ otherwise noted.
 +------------------+---------------------------------------+---------------------------+
 | ``clear_label``  | ``{entry_id}``                        | ``{ok: true}``            |
 +------------------+---------------------------------------+---------------------------+
-| ``branch_to``    | ``{entry_id, summary}``               | ``{ok: true}``            |
+| ``branch_to``    | ``{entry_id, summary, if_leaf?}``     | ``{ok: true}``            |
 |                  | Fork at an ancestor of the leaf (or   | Error if not an ancestor  |
 |                  | ``"root"``) with a branch_summary.    | or summary is empty.      |
 |                  | Mid-turn: applies after the tool      |                           |
@@ -2996,7 +2996,7 @@ class Context:
         """Clear a label from a session entry."""
         self._call("clear_label", {"entry_id": entry_id})
 
-    def branch_to(self, entry_id: str, summary: str) -> None:
+    def branch_to(self, entry_id: str, summary: str, if_leaf: str = "") -> None:
         """Move the conversation to a new branch with ``summary``.
 
         The branch forks at ``entry_id`` (an ancestor of the current leaf,
@@ -3007,10 +3007,19 @@ class Context:
         From a tool handler the branch applies after the current tool
         batch returns and before the next LLM call; the turn then
         continues on the new branch. When idle it applies at once.
-        Raises ``FirError`` for a non-ancestor entry, an empty summary, or
-        a second request in the same turn.
+
+        Pass ``if_leaf`` (``agent_info()["session"]["leafId"]`` read earlier)
+        when you decided on a snapshot of an idle session: the call then
+        fails if a run has started or the leaf has moved, so it cannot drop
+        a message that arrived since.
+
+        Raises for a non-ancestor entry, an empty summary, a second request
+        in the same turn, or a stale ``if_leaf``.
         """
-        self._call("branch_to", {"entry_id": entry_id, "summary": summary})
+        params = {"entry_id": entry_id, "summary": summary}
+        if if_leaf:
+            params["if_leaf"] = if_leaf
+        self._call("branch_to", params)
 
     def set_model(self, provider: str, model_id: str) -> bool:
         """Change the current model. Returns True on success."""

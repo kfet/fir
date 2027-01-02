@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests for the turn-collapse builtin extension.
 
-Pins the off-by-default gate, the branch target for each ``back`` depth,
-the jsonl log next to the transcript, and that the extension only calls
-real SDK methods (every fake ctx is ``spec``'d against fir_ext.Context).
+Pins the gates (auto fold on, tool off), the branch target for each
+``back`` depth, auto fold decisions, the jsonl log next to the transcript,
+and that the extension only calls real SDK methods (every fake ctx is
+``spec``'d against fir_ext.Context).
 """
 
 import importlib
@@ -155,9 +156,20 @@ class PlanTest(Base):
         self.assertEqual(p[-1]["id"], "other")
 
     def test_turn_sizes(self):
-        sizes = self.mod.turn_sizes(self.path(), 3)
+        sizes = self.mod.turn_sizes(self.path())
         self.assertEqual(len(sizes), 3)
         self.assertGreater(sizes[0], sizes[2])
+
+    def test_est_tokens_ignores_payload_bytes(self):
+        img = _msg("i", "", "user", [{"type": "image", "data": "x" * 4_000_000}])
+        sig = _msg(
+            "s",
+            "",
+            "assistant",
+            [{"type": "thinking", "thinking": "abcd", "thinkingSignature": "x" * 9000}],
+        )
+        self.assertEqual(self.mod.est_tokens([img]), self.mod.IMAGE_TOKENS)
+        self.assertEqual(self.mod.est_tokens([sig]), 1)
 
 
 class CollapseToolTest(Base):
@@ -201,25 +213,72 @@ class CollapseToolTest(Base):
             self.mod.collapse({"back": 0, "digest": "d"}, ctx)
 
 
-class HintTest(Base):
-    def test_hint_above_threshold(self):
-        ctx = self.ctx(tokens=50_000)
-        with mock.patch.object(self.mod, "_config", return_value={}):
-            self.mod.on_agent_end({}, ctx)
-        text = ctx.prepend.call_args[0][0]
-        self.assertIn("context 50k tokens", text)
-        self.assertIn("last 3 finished user turns", text)
-        self.assertIn("`collapse` back=k", text)
+class AutoFoldTest(Base):
+    def setUp(self):
+        super().setUp()
+        cfg = mock.patch.object(self.mod, "_config", return_value={"autoMinTokens": 50})
+        cfg.start()
+        self.addCleanup(cfg.stop)
 
-    def test_no_hint_below_threshold_or_disabled(self):
-        ctx = self.ctx(tokens=5_000)
+    def run_auto(self, reply, mode="acp", branch_error=None, env=""):
+        ctx = self.ctx()
+        session = {"file": self.file, "leafId": "a3", "id": "sid"}
+        first = {"mode": mode, "session": session}
+        ctx.agent_info.return_value = first
+        ctx.branch_to.side_effect = branch_error
+        stream = mock.MagicMock()
+        stream.__iter__.return_value = iter(())
+        stream.result = {"text": reply, "cache_read": 7}
+        ctx.side_query_stream.return_value = stream
+        with mock.patch.dict(os.environ, {"FIR_TURN_COLLAPSE": env}):
+            self.mod.on_agent_end({}, ctx)
+        return ctx
+
+    def test_digest_folds_and_logs(self):
+        ctx = self.run_auto("DIGEST back=2\nread x.go; fine")
+        target, summary = ctx.branch_to.call_args[0]
+        self.assertEqual(target, "r1")
+        self.assertTrue(summary.endswith("\n\nread x.go; fine"))
+        self.assertIn(self.file, summary)
+        self.assertIn("newest first", ctx.side_query_stream.call_args[0][0])
+        rec = self.log()[0]
+        self.assertEqual((rec["decision"], rec["back"]), ("digest", 2))
+        self.assertEqual(rec["usage"]["cache_read"], 7)
+        self.assertEqual([c["name"] for c in rec["collapsed_calls"]], ["grep"])
+
+    def test_digest_all_turns(self):
+        ctx = self.run_auto("DIGEST back=3\nall")
+        self.assertEqual(ctx.branch_to.call_args[0][0], "m0")
+
+    def test_no_fold(self):
+        for reply, decision in (
+            ("KEEP", "keep"),
+            ("DIGEST back=9\nx", "invalid"),
+            ("DIGEST back=1\n", "invalid"),
+            ("Sure, I will continue.", "invalid"),
+        ):
+            self.run_auto(reply).branch_to.assert_not_called()
+            self.assertEqual(self.log()[-1]["decision"], decision)
+
+    def test_late_message_is_not_dropped(self):
+        ctx = self.run_auto("DIGEST back=1\nx", branch_error=RuntimeError("moved on"))
+        self.assertEqual(ctx.branch_to.call_args[1], {"if_leaf": "a3"})
+        self.assertEqual(self.log()[-1]["decision"], "late")
+
+    def test_skipped(self):
+        self.run_auto("KEEP", mode="text").side_query_stream.assert_not_called()
+        self.run_auto("KEEP", env="0").agent_info.assert_not_called()
+        with mock.patch.object(self.mod, "_config", return_value={"auto": False}):
+            self.run_auto("KEEP").side_query_stream.assert_not_called()
         with mock.patch.object(self.mod, "_config", return_value={}):
-            self.mod.on_agent_end({}, ctx)
-        ctx.prepend.assert_not_called()
-        with mock.patch.dict(os.environ, {"FIR_TURN_COLLAPSE": "0"}):
-            ctx = self.ctx()
-            self.mod.on_agent_end({}, ctx)
-            ctx.agent_info.assert_not_called()
+            self.assertTrue(self.mod.auto_enabled())
+            self.run_auto("KEEP").side_query_stream.assert_not_called()  # below 15k
+
+    def test_errors_do_not_escape(self):
+        ctx = self.ctx()
+        ctx.side_query_stream.side_effect = RuntimeError("boom")
+        self.mod.on_agent_end({}, ctx)
+        ctx.branch_to.assert_not_called()
 
 
 if __name__ == "__main__":

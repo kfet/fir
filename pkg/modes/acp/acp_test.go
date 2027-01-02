@@ -1370,7 +1370,7 @@ func (n *noopBridgeAPI) Introspect() session.Introspection {
 }
 func (n *noopBridgeAPI) GetObservableStore() *store.ObservableStore { return nil }
 func (n *noopBridgeAPI) RestartSession(_, _ string, _ bool) error   { return nil }
-func (n *noopBridgeAPI) BranchTo(_, _ string) error                 { return nil }
+func (n *noopBridgeAPI) BranchTo(_, _, _ string) error              { return nil }
 func (n *noopBridgeAPI) ReloadExtension(_ string) error             { return nil }
 func (n *noopBridgeAPI) ReloadResources() error                     { return nil }
 

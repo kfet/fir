@@ -701,6 +701,7 @@ everything after `entry_id`; the old branch stays in the session tree.
 |------------|--------|--------------------------------------------------------------------|
 | `entry_id` | string | Required. An ancestor of the current leaf, or `"root"`.            |
 | `summary`  | string | Required, non-empty (an empty summary would vanish on rebuild).    |
+| `if_leaf`  | string | Optional. Fail unless the session is idle and this is still the leaf. Use it when you decided on an earlier snapshot, so a message that arrived since is not dropped. |
 
 ```json
 {"jsonrpc":"2.0","id":1014,"method":"branch_to","params":{"entry_id":"a1b2c3d4e5f6","summary":"Read config; the bug is in parse()."}}
@@ -716,7 +717,7 @@ continues on the new branch. If the run ends before another LLM call, the
 branch applies at `agent_end`. Only one request per turn.
 
 Response: `{"ok": true}`. Errors (`-32000`): entry not an ancestor of the
-leaf, empty summary, or a request already pending this turn.
+leaf, empty summary, a request already pending this turn, or a stale `if_leaf`.
 
 ---
 

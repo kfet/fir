@@ -92,7 +92,11 @@ func (g *branchGate) takePending() *branchRequest {
 // When idle the branch applies at once. While a turn streams (e.g. called
 // from a tool handler) it applies after the current tool batch returns and
 // before the next LLM call; the turn then continues on the new branch.
-func (s *AgentSession) BranchTo(entryID, summary string) error {
+//
+// A non-empty ifLeaf makes the call conditional: it fails unless the session
+// is idle and ifLeaf is still the current leaf, so a caller that decided on
+// an older snapshot cannot drop a message that arrived since.
+func (s *AgentSession) BranchTo(entryID, summary, ifLeaf string) error {
 	if strings.TrimSpace(summary) == "" {
 		return errors.New("branch_to: summary must not be empty")
 	}
@@ -103,7 +107,11 @@ func (s *AgentSession) BranchTo(entryID, summary string) error {
 		return fmt.Errorf("branch_to: entry %q is not an ancestor of the current leaf", entryID)
 	}
 	r := &branchRequest{fromID: fromID, summary: summary}
-	if s.Agent.State().IsStreaming {
+	streaming := s.Agent.State().IsStreaming
+	if ifLeaf != "" && (streaming || s.SessionStore.GetLeafID() != ifLeaf) {
+		return errors.New("branch_to: the conversation has moved on from if_leaf")
+	}
+	if streaming {
 		return s.branches.request(r)
 	}
 	s.applyBranchNow(r)

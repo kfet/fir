@@ -658,7 +658,7 @@ func (b *Bridge) handleInbound(req *Request, codec *Codec, api BridgeAPI) {
 				break
 			}
 		}
-		if err := api.BranchTo(p.EntryID, p.Summary); err != nil {
+		if err := api.BranchTo(p.EntryID, p.Summary, p.IfLeaf); err != nil {
 			rpcErr = &Error{Code: -32000, Message: err.Error()}
 		} else {
 			result = okTrue

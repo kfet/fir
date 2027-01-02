@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- `turn-collapse` folds finished turns automatically, on by default: when a run ends and the finished turns hold 15k tokens or more, the model decides whether a digest it writes can replace them. The old turns stay in the session file. Turn off with `{"auto": false}` in `turn-collapse.json` or `FIR_TURN_COLLAPSE=0`.
+- Extensions: `ctx.branch_to(..., if_leaf=...)` fails when the conversation has moved on since the caller looked, so a new message is never dropped.
+
+### Changed
+- `turn-collapse`: the size hint after each turn is gone. The `collapse` tool stays opt-in with `{"enabled": true}`.
+
 ## [1.91.4] - 2027-01-01
 
 ### Changed

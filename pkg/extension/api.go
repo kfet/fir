@@ -108,7 +108,9 @@ type BridgeAPI interface {
 	// current leaf, or "root") with summary as a branch_summary entry; the
 	// old branch stays in the tree. Mid-turn it applies after the current
 	// tool batch and the turn continues on the new branch.
-	BranchTo(entryID, summary string) error
+	// A non-empty ifLeaf makes it fail unless the session is idle and
+	// ifLeaf is still the current leaf.
+	BranchTo(entryID, summary, ifLeaf string) error
 	// ReloadExtension reloads exactly one extension by name: it stops the
 	// currently running instance (if any), removes only that extension's
 	// tools, and re-spawns the edited/new version from disk. A deleted

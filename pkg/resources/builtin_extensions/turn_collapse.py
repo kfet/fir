@@ -1,45 +1,42 @@
 #!/usr/bin/env python3
 # ---
 # name: turn-collapse
-# description: Let the model fold finished or in-progress turns into a digest it writes itself (collapse tool); off unless enabled
+# description: After each turn, ask the model whether finished turns can be replaced by a digest it writes, and do it; on by default
 # builtin: true
 # ---
 """turn-collapse — model-decided context collapse at turn boundaries.
 
-Long sessions re-read every earlier turn on every request. Most of a
-finished turn (file reads, greps, test output) is never looked at again;
-a simulation over 99 long sessions put turn-boundary collapse at about
--6% cost net, and re-fetching calls from a collapsed turn at about 1%.
+Long sessions re-read every earlier turn on every request, and most of a
+finished turn (file reads, greps, test output) is never looked at again.
 
-This extension gives the model one tool, ``collapse(back, digest)``:
+Auto fold (on by default): when a run ends and the finished turns on the
+branch hold at least ``autoMinTokens``, one side query asks the session's
+own model to reply KEEP, or ``DIGEST back=k`` and a digest of the last k
+turns. The query reads the main conversation from the prompt cache. The
+extension then moves the conversation to the digest with
+``ctx.branch_to``. It does nothing when a new message arrived meanwhile,
+and never runs in one-shot print/json mode.
 
-* ``back=0`` keeps the current user message and replaces everything the
-  model did after it (this turn so far) with ``digest``.
-* ``back=k`` (k >= 1) also replaces the ``k`` finished user turns before
-  the current one. The current user message is appended verbatim to the
-  summary, so an unanswered request is never lost.
+The old turns stay in the session file on the old branch; nothing is
+deleted. The digest names that file.
 
-The model writes the digest itself and may quote spans verbatim. Not
-calling the tool keeps everything. Under the hood it is
-``ctx.branch_to``: the session tree keeps the full history on the old
-branch; nothing is deleted. Mid-turn the branch applies after the tool
-returns, before the next LLM call.
+``collapse(back, digest)`` tool (opt-in, ``"enabled": true``): the model
+folds on its own initiative, also in the middle of a turn. ``back=0``
+replaces its work since the current user message; ``back=k`` also
+replaces the k finished user turns before it. The current user message is
+kept verbatim.
 
-After each run, once context passes ``minTokens``, a one-line note tells
-the model the context size and the size of its recent turns. It is
-information only.
+Every decision is logged to ``turn-collapse-<session id>.jsonl`` next to
+the session transcript, with the tool calls that were folded, so cost and
+re-fetches can be measured.
 
-Every collapse is logged to ``turn-collapse-<session id>.jsonl`` next to
-the session transcript (depth, tokens before/after, timestamp, the tool
-calls that were collapsed) so use rate and re-fetches can be measured.
+``turn-collapse.json`` in a config dir (project ``.fir/`` wins over
+``~/.config/fir/``); these are the defaults::
 
-Off by default. Enable with ``turn-collapse.json`` in a config dir
-(project ``.fir/`` wins over ``~/.config/fir/``)::
+    {"auto": true, "autoMinTokens": 15000, "enabled": false}
 
-    {"enabled": true, "minTokens": 20000}
-
-or ``FIR_TURN_COLLAPSE=1`` (``0`` forces it off; the env wins over the
-file).
+``FIR_TURN_COLLAPSE=0`` turns everything off, ``1`` turns everything on;
+the env wins over the file.
 """
 
 from __future__ import annotations
@@ -47,6 +44,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -54,8 +52,9 @@ import fir_ext
 
 CONFIG_FILENAME = "turn-collapse.json"
 ENV_VAR = "FIR_TURN_COLLAPSE"
-DEFAULT_MIN_TOKENS = 20_000
-HINT_TURNS = 3
+DEFAULT_AUTO_MIN_TOKENS = 15_000
+IMAGE_TOKENS = 1_500
+ONE_SHOT_MODES = ("text", "json")  # agent_info mode of `fir -p`
 CHARS_PER_TOKEN = 4
 SYS_EXT_PREFIX = "[SYS_EXT]"
 CALL_ARGS_MAX = 300
@@ -76,20 +75,30 @@ def _config() -> dict:
     return fir_ext.load_config(CONFIG_FILENAME) or {}
 
 
-def enabled() -> bool:
+def _switch(key: str, default: bool) -> bool:
     env = os.environ.get(ENV_VAR, "").strip().lower()
     if env in ("1", "true", "on", "yes"):
         return True
     if env in ("0", "false", "off", "no"):
         return False
-    return _config().get("enabled") is True
+    value = _config().get(key)
+    return value if isinstance(value, bool) else default
 
 
-def _min_tokens() -> int:
+def enabled() -> bool:
+    """Whether the model gets the ``collapse`` tool."""
+    return _switch("enabled", False)
+
+
+def auto_enabled() -> bool:
+    return _switch("auto", True)
+
+
+def _auto_min_tokens() -> int:
     try:
-        return int(_config().get("minTokens", DEFAULT_MIN_TOKENS))
+        return int(_config().get("autoMinTokens", DEFAULT_AUTO_MIN_TOKENS))
     except (TypeError, ValueError):
-        return DEFAULT_MIN_TOKENS
+        return DEFAULT_AUTO_MIN_TOKENS
 
 
 # --- transcript ----------------------------------------------------------
@@ -144,11 +153,27 @@ def is_user_turn(e: dict[str, Any]) -> bool:
     return not _text(msg.get("content")).startswith(SYS_EXT_PREFIX)
 
 
+def _content_chars(content: Any) -> int:
+    if isinstance(content, str):
+        return len(content)
+    n = 0
+    for c in content if isinstance(content, list) else []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("type") == "image":
+            n += IMAGE_TOKENS * CHARS_PER_TOKEN
+        elif c.get("type") == "toolCall":
+            n += len(c.get("name") or "") + len(json.dumps(c.get("arguments") or {}))
+        else:
+            n += len(c.get("text") or "") + len(c.get("thinking") or "")
+    return n
+
+
 def est_tokens(entries: list[dict[str, Any]]) -> int:
     n = 0
     for e in entries:
         if e.get("type") == "message":
-            n += len(json.dumps(e.get("message") or {}))
+            n += _content_chars((e.get("message") or {}).get("content"))
         elif e.get("type") == "branch_summary":
             n += len(e.get("summary") or "")
     return n // CHARS_PER_TOKEN
@@ -188,9 +213,9 @@ def plan(path: list[dict[str, Any]], back: int) -> tuple[str, list[dict[str, Any
     return (path[i - 1]["id"] if i > 0 else "root"), path[i:], current
 
 
-def turn_sizes(path: list[dict[str, Any]], n: int) -> list[int]:
-    """Estimated tokens of the last ``n`` user turns, oldest first."""
-    users = [i for i, e in enumerate(path) if is_user_turn(e)][-n:]
+def turn_sizes(path: list[dict[str, Any]]) -> list[int]:
+    """Estimated tokens of each user turn, oldest first."""
+    users = [i for i, e in enumerate(path) if is_user_turn(e)]
     bounds = [*users, len(path)]
     return [est_tokens(path[bounds[k] : bounds[k + 1]]) for k in range(len(users))]
 
@@ -303,43 +328,105 @@ def collapse(params: dict, ctx: fir_ext.Context) -> dict:
     }
 
 
-# --- hint ----------------------------------------------------------------
+# --- auto fold -----------------------------------------------------------
+
+AUTO_PROMPT = """[turn-collapse] Decision step, not a user message. Do not do the task and do not call tools.
+You resend every earlier turn on each call. Decide whether to replace finished turns with a digest.
+DIGEST when their work is done and you need only the result: logs after a fix, files you read and will not edit, searches, debugging.
+KEEP when the turns are small, or when later work needs their exact text, such as a file you are about to edit.
+The digest is all you will see of those turns. Keep results, decisions, paths and open questions. Quote word for word any data, rule or constraint the user gave.
+The next user message is not known yet.
+Finished user turns, newest first (back=1 is the newest): {sizes}
+Reply KEEP, or reply with "DIGEST back=<k>" on line 1 (k = how many of the newest turns to replace) and the digest after it."""
 
 
-def hint_text(tokens: int, sizes: list[int]) -> str:
-    recent = ", ".join(f"{s / 1000:.1f}k" for s in sizes)
+def parse_decision(text: str, turns: int) -> tuple[int, str] | None:
+    """``(back, digest)``; ``(0, "")`` for KEEP; None for anything else."""
+    text = text.strip()
+    m = re.match(r"\W*DIGEST\s+back\s*=\s*(\d+)\W*\n(.*)", text, re.S)
+    if m:
+        back, digest = int(m.group(1)), m.group(2).strip()
+        return (back, digest) if 1 <= back <= turns and digest else None
+    return (0, "") if re.match(r"\W*KEEP\b", text) else None
+
+
+def auto_summary(digest: str, session_file: str) -> str:
     return (
-        f"[turn-collapse] context {tokens / 1000:.0f}k tokens; last {len(sizes)} finished "
-        f"user turns ~{recent} (oldest first). `collapse` back=k can fold the last k of "
-        "them into a digest when you no longer need them verbatim."
+        "[turn-collapse] The finished turns before this point, as a digest you wrote. "
+        f"Their full text is still in {session_file}; search it if you need an exact detail "
+        "that is missing here.\n\n" + digest
     )
+
+
+def auto_fold(ctx: fir_ext.Context) -> None:
+    info = ctx.agent_info() or {}
+    if info.get("mode") in ONE_SHOT_MODES:
+        return
+    sess = info.get("session") or {}
+    session_file, leaf = sess.get("file") or "", sess.get("leafId") or ""
+    if not leaf or not os.path.isfile(session_file):
+        return
+    path = branch_path(read_entries(session_file), leaf)
+    users = [i for i, e in enumerate(path) if is_user_turn(e)]
+    sizes = turn_sizes(path)
+    if not users or sum(sizes) < _auto_min_tokens():
+        return
+
+    start = time.time()
+    question = AUTO_PROMPT.format(sizes=", ".join(f"~{s / 1000:.1f}k" for s in reversed(sizes)))
+    stream = ctx.side_query_stream(question)
+    for _ in stream:
+        pass
+    reply = stream.result or {}
+    usage = {k: reply.get(k, 0) for k in ("tokens_in", "tokens_out", "cache_read", "cache_write")}
+    record: dict[str, Any] = {"event": "auto", "turn_tokens_est": sizes, "usage": usage}
+    decision = parse_decision(reply.get("text") or "", len(users))
+    if decision is None:
+        record["decision"] = "invalid"
+    elif decision[0] == 0:
+        record["decision"] = "keep"
+    else:
+        back, digest = decision
+        i = users[-back]
+        target = path[i - 1]["id"] if i > 0 else "root"
+        record["decision"] = "digest"
+        try:
+            # if_leaf: a message that arrived meanwhile must not be dropped.
+            ctx.branch_to(target, auto_summary(digest, session_file), if_leaf=leaf)
+        except RuntimeError as e:
+            record.update(decision="late", error=str(e))
+        record.update(
+            back=back,
+            tokens_removed_est=est_tokens(path[i:]),
+            digest_tokens_est=len(digest) // CHARS_PER_TOKEN,
+            collapsed_calls=tool_calls(path[i:]),
+        )
+    record.update(ts=time.time(), seconds=round(time.time() - start, 1))
+    append_log(log_path(session_file, sess.get("id") or "session"), record)
 
 
 @fir_ext.on("agent_end")
 def on_agent_end(params, ctx):
-    """Measure the last collapse and leave the size hint. Never raises."""
+    """Measure the last tool collapse, then auto fold. Never raises."""
     global _awaiting_measure
-    if not enabled():
-        return
-    with contextlib.suppress(Exception):
-        sess, usage = _session(ctx)
-        tokens = int(usage.get("tokens") or 0)
-        if _awaiting_measure is not None and tokens > 0:
-            lp, ts = _awaiting_measure
-            _awaiting_measure = None
-            append_log(
-                lp,
-                {"event": "measured", "ts": time.time(), "collapse_ts": ts, "tokens_after": tokens},
-            )
-        if tokens < _min_tokens():
-            return
-        session_file = sess.get("file") or ""
-        if not session_file or not os.path.isfile(session_file):
-            return
-        path = branch_path(read_entries(session_file), sess.get("leafId") or "")
-        sizes = turn_sizes(path, HINT_TURNS)
-        if sizes:
-            ctx.prepend(hint_text(tokens, sizes))
+    if _awaiting_measure is not None:
+        with contextlib.suppress(Exception):
+            tokens = int(_session(ctx)[1].get("tokens") or 0)
+            if tokens > 0:
+                lp, ts = _awaiting_measure
+                _awaiting_measure = None
+                append_log(
+                    lp,
+                    {
+                        "event": "measured",
+                        "ts": time.time(),
+                        "collapse_ts": ts,
+                        "tokens_after": tokens,
+                    },
+                )
+    if auto_enabled():
+        with contextlib.suppress(Exception):
+            auto_fold(ctx)
 
 
 fir_ext.run(name="turn-collapse")

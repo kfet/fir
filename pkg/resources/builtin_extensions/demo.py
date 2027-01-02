@@ -188,7 +188,7 @@ def restart_demo(params: dict, ctx: fir_ext.Context) -> dict:
 @fir_ext.tool(
     name="branch_demo",
     description=(
-        "Demonstrate ctx.branch_to(entry_id, summary): fork the conversation "
+        "Demonstrate ctx.branch_to(entry_id, summary, if_leaf): fork the conversation "
         "at an ancestor entry (or 'root') with a summary. Needs "
         "confirm='yes-really' because it hides history from the model."
     ),
@@ -197,6 +197,7 @@ def restart_demo(params: dict, ctx: fir_ext.Context) -> dict:
         "properties": {
             "entry_id": {"type": "string"},
             "summary": {"type": "string"},
+            "if_leaf": {"type": "string"},
             "confirm": {"type": "string"},
         },
         "required": ["entry_id", "summary"],
@@ -205,7 +206,7 @@ def restart_demo(params: dict, ctx: fir_ext.Context) -> dict:
 def branch_demo(params: dict, ctx: fir_ext.Context) -> dict:
     if params.get("confirm") != "yes-really":
         return {"ok": False, "skipped": True}
-    ctx.branch_to(params["entry_id"], params["summary"])  # branch_to
+    ctx.branch_to(params["entry_id"], params["summary"], params.get("if_leaf", ""))  # branch_to
     return {"ok": True}
 
 

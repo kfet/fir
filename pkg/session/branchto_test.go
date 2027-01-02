@@ -117,7 +117,7 @@ func llmText(m ai.Message) string {
 func TestBranchTo_MidTurnFromTool(t *testing.T) {
 	s := newBranchTestSession(t)
 	var branchErr error
-	addWorkTool(s, func() { branchErr = s.BranchTo(userEntryID(t, s, "task"), "DIGEST-TEXT") })
+	addWorkTool(s, func() { branchErr = s.BranchTo(userEntryID(t, s, "task"), "DIGEST-TEXT", "") })
 	r := &recordingStream{reply: func(i int) *ai.AssistantMessage {
 		if i == 0 {
 			return pcToolCall()
@@ -181,16 +181,19 @@ func TestBranchTo_IdleAndValidation(t *testing.T) {
 	}
 	s.Agent.WaitForIdle()
 
-	if err := s.BranchTo(BranchRoot, "  "); err == nil {
+	if err := s.BranchTo(BranchRoot, "  ", ""); err == nil {
 		t.Fatal("empty summary accepted")
 	}
-	if err := s.BranchTo("nope", "x"); err == nil {
+	if err := s.BranchTo("nope", "x", ""); err == nil {
 		t.Fatal("unknown entry accepted")
 	}
-	if err := s.BranchTo("", "x"); err == nil {
+	if err := s.BranchTo("", "x", ""); err == nil {
 		t.Fatal("empty entry accepted")
 	}
-	if err := s.BranchTo(BranchRoot, "ROOT-DIGEST"); err != nil {
+	if err := s.BranchTo(BranchRoot, "x", "stale-leaf"); err == nil {
+		t.Fatal("moved-on if_leaf accepted")
+	}
+	if err := s.BranchTo(BranchRoot, "ROOT-DIGEST", s.SessionStore.GetLeafID()); err != nil {
 		t.Fatal(err)
 	}
 	msgs := s.Agent.State().Messages
@@ -204,8 +207,34 @@ func TestBranchTo_IdleAndValidation(t *testing.T) {
 			oldID = e.ID
 		}
 	}
-	if err := s.BranchTo(oldID, "x"); err == nil {
+	if err := s.BranchTo(oldID, "x", ""); err == nil {
 		t.Fatal("non-ancestor entry accepted")
+	}
+}
+
+// A conditional request never queues: applied mid-run it would drop the
+// user message that started the run.
+func TestBranchTo_IfLeafRefusedWhileStreaming(t *testing.T) {
+	s := newBranchTestSession(t)
+	var branchErr error
+	r := &recordingStream{reply: func(i int) *ai.AssistantMessage {
+		if i == 1 {
+			branchErr = s.BranchTo(BranchRoot, "DIGEST", s.SessionStore.GetLeafID())
+		}
+		return pcText("a1")
+	}}
+	s.Agent.SetStreamFn(r.fn)
+	for _, p := range []string{"first", "keep me"} {
+		if err := s.Prompt(p); err != nil {
+			t.Fatal(err)
+		}
+		s.Agent.WaitForIdle()
+	}
+	if branchErr == nil {
+		t.Fatal("conditional branch accepted while streaming")
+	}
+	if got := llmTextAgent(s.Agent.State().Messages[2]); !strings.Contains(got, "keep me") {
+		t.Fatalf("user message lost: %q", got)
 	}
 }
 
@@ -227,10 +256,10 @@ func TestBranchTo_PendingAppliedAtRunEnd(t *testing.T) {
 	r.onRequest = func(i int) {
 		if i == 0 {
 			id := userEntryID(t, s, "hello")
-			if err := s.BranchTo(id, "LATE-DIGEST"); err != nil {
+			if err := s.BranchTo(id, "LATE-DIGEST", ""); err != nil {
 				t.Error(err)
 			}
-			second = s.BranchTo(id, "again")
+			second = s.BranchTo(id, "again", "")
 		}
 	}
 	s.Agent.SetStreamFn(r.fn)

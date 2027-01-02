@@ -600,12 +600,14 @@ class TestDemoTools(DemoTestCase):
         self.start_demo_ext(fake)
         fake.send_init()
         fake.send_tool_call(
-            2, "branch_demo", {"entry_id": "root", "summary": "s", "confirm": "yes-really"}
+            2,
+            "branch_demo",
+            {"entry_id": "root", "summary": "s", "if_leaf": "l", "confirm": "yes-really"},
         )
         msg = fake.wait_for_method("branch_to")
         self.assertIsNotNone(msg, "expected branch_to call")
         assert msg is not None
-        self.assertEqual(msg["params"], {"entry_id": "root", "summary": "s"})
+        self.assertEqual(msg["params"], {"entry_id": "root", "summary": "s", "if_leaf": "l"})
         fake.stop()
 
     def test_branch_demo_without_confirm_does_nothing(self) -> None:

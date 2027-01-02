@@ -18,7 +18,7 @@ import (
 // mockBridgeAPI implements BridgeAPI for testing.
 type mockBridgeAPI struct {
 	mu               sync.Mutex
-	branchCalls      [][2]string
+	branchCalls      [][3]string
 	branchErr        error
 	execCalled       bool
 	execCmd          string
@@ -238,10 +238,10 @@ func (m *mockBridgeAPI) GetObservableStore() *store.ObservableStore {
 	return m.observableStore
 }
 
-func (m *mockBridgeAPI) BranchTo(entryID, summary string) error {
+func (m *mockBridgeAPI) BranchTo(entryID, summary, ifLeaf string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.branchCalls = append(m.branchCalls, [2]string{entryID, summary})
+	m.branchCalls = append(m.branchCalls, [3]string{entryID, summary, ifLeaf})
 	return m.branchErr
 }
 
@@ -1612,7 +1612,7 @@ func TestBridge_BranchTo_RPC(t *testing.T) {
 	defer cancel()
 	go func() { _ = b.Run(ctx, api) }()
 
-	params := json.RawMessage(`{"entry_id":"abc","summary":"digest"}`)
+	params := json.RawMessage(`{"entry_id":"abc","summary":"digest","if_leaf":"leaf"}`)
 	_ = extCodec.WriteRequest(9, "branch_to", &params)
 	msg, err := extCodec.ReadMessage()
 	if err != nil {
@@ -1623,7 +1623,7 @@ func TestBridge_BranchTo_RPC(t *testing.T) {
 	}
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if len(api.branchCalls) != 1 || api.branchCalls[0] != [2]string{"abc", "digest"} {
+	if len(api.branchCalls) != 1 || api.branchCalls[0] != [3]string{"abc", "digest", "leaf"} {
 		t.Fatalf("branch calls = %v", api.branchCalls)
 	}
 }
