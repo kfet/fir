@@ -702,6 +702,8 @@ For project-specific settings (`.fir/settings.json`), relative paths also resolv
 
 Background jobs started by the `bash` tool (`cmd &`, `nohup cmd &`, `(sleep N; cmd) &`) keep running after the call returns. Output goes to an in-memory pipe, not to files. The result gives a job id. `bash job=<id>` returns the job's status and the output since the last read, from a 1MB ring buffer; `job=<id>, kill=true` stops it; `jobs=true` lists jobs. An exited job is forgotten once it has been read. Timeout or abort kills the whole group. At most 10 background jobs run at once; a call that would start an 11th fails with an error listing the running jobs. Surviving jobs are killed (SIGTERM, then SIGKILL) when the fir process exits or before `/reexec`, and their pipes are closed. If fir crashes, the kernel closes the read ends and the jobs die of SIGPIPE on their next write. Jobs do not outlive the session, so for a delayed action wait inside the session, or use `watcher_add`.
 
+Commands in the `bash` tool and in `!cmd` run in their own session with no controlling terminal. `/dev/tty` cannot be opened, so password prompts fail. Use `sudo -n` and `ssh -o BatchMode=yes`. With default sudo settings, a `sudo -v` in the user's terminal does not authorise `sudo -n` here. Detached `tmux` works; `tmux attach` and other interactive programs need the `terminal-mux` skill.
+
 ## Remote hosts (`remote` extension)
 
 The builtin `remote` extension gives the agent six tools for working over ssh, so remote work never needs hand-written ssh one-liners inside `Bash`:

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- `bash` tool and `!cmd`: an interactive shell in a command (`zsh -i`) no longer takes the terminal from fir and leaves it stopped in the background. Commands now run without a controlling terminal: `/dev/tty` prompts (sudo, ssh) fail instead of hanging, and a `sudo -v` in your terminal may not carry over to commands that fir runs.
+- `notify` skill: works from the `bash` tool without a controlling terminal, and no longer exits 1 in Kitty when the body is empty.
+
 ## [1.91.3] - 2026-12-28
 
 ### Fixed

@@ -7,11 +7,11 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/go-version v1.9.0
-	github.com/kfet/agent v0.6.5
+	github.com/kfet/agent v0.6.6
 	github.com/kfet/ai v0.1.2
 	github.com/kfet/distkit v0.1.10
 	github.com/kfet/firpty v0.4.0
-	github.com/kfet/pinexec v0.0.4
+	github.com/kfet/pinexec v0.0.5
 	github.com/kfet/skipstone v0.1.2
 	github.com/kfet/tui v0.1.2
 	github.com/modelcontextprotocol/go-sdk v1.9.1

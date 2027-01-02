@@ -17,28 +17,13 @@ Use the script in this skill's `scripts/` directory:
 bash "$SKILL_DIR/scripts/notify.sh" "TITLE" "BODY"
 ```
 
-Or use the `bash` tool to write escape sequences directly to `/dev/tty`. You **must** write to `/dev/tty` (not stdout or stderr) because the bash tool runs without a TTY attached.
-
-**Always check `$TMUX` and `$KITTY_WINDOW_ID` first** — tmux requires DCS passthrough wrapping or the notification will be silently swallowed. Kitty handles notifications natively.
-
-### Manual example
-
-```bash
-if [ -n "$KITTY_WINDOW_ID" ]; then
-  printf '\e]99;i=1:d=0;%s\e\\' 'TITLE' > /dev/tty
-  printf '\e]99;i=1:p=body;%s\e\\' 'BODY' > /dev/tty
-elif [ -n "$TMUX" ]; then
-  printf '\ePtmux;\e\e]777;notify;%s;%s\e\e\\\e\\' 'TITLE' 'BODY' > /dev/tty
-else
-  printf '\e]777;notify;%s;%s\e\\' 'TITLE' 'BODY' > /dev/tty
-fi
-```
+The script finds fir's terminal and picks the escape sequence for it. Do not write to `/dev/tty` yourself: commands in the `bash` tool have no controlling terminal, so the write fails. If the script says "no terminal to notify", fir runs without one (for example in ACP mode); skip the notification.
 
 ## Terminal support
 
 - **Ghostty, iTerm2, WezTerm, rxvt-unicode** — OSC 777
 - **Kitty** — OSC 99
-- **tmux** — DCS passthrough wrapping (handled by the snippets above)
+- **tmux** — DCS passthrough wrapping (handled by the script)
 
 ## Notes
 
