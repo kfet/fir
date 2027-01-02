@@ -26,17 +26,27 @@ func init() {
 		// A side-query call marks its context (see sidequery_ctx.go). The
 		// marker is resolved once here, at factory time, on the very ctx the
 		// caller handed to Agent.SimplePromptStream.
-		sideQuery := isSideQueryContext(ctx)
+		mark, sideQuery := sideQueryFromContext(ctx)
 		return func(model *core.Model, prompt core.Context, opts *core.SimpleStreamOptions) *core.AssistantMessageEventStream {
+			// Read before ApplySideQueryOptions renames the session id: the
+			// context recorder is registered under main's.
+			mainSessionID := ""
+			if opts != nil {
+				mainSessionID = opts.SessionID
+			}
 			if sideQuery {
 				opts = providers.ApplySideQueryOptions(model, opts)
 			}
 			// Side queries get the same notes, so they share the cached prefix.
 			prompt.Messages = noteProviderErrors(prompt.Messages)
 			callCtx := ctx
-			if !sideQuery && opts != nil {
-				callCtx = withResponseHeaderCapture(ctx, opts.SessionID)
-				prompt = applyContextProvenance(opts.SessionID, model, prompt)
+			switch {
+			case !sideQuery && opts != nil:
+				callCtx = withResponseHeaderCapture(ctx, mainSessionID)
+				prompt = applyContextProvenance(mainSessionID, model, prompt)
+			case mark.mainTools != nil:
+				prompt.Tools = mark.mainTools
+				prompt = tagLikeMain(mainSessionID, prompt)
 			}
 			return streamWithImageRecovery(sharedRejectedImages, model, prompt, func(p core.Context) *core.AssistantMessageEventStream {
 				return ai.StreamSimple(callCtx, ai.DefaultRegistry, model, p, opts)

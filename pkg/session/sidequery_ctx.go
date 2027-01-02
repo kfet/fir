@@ -29,21 +29,75 @@
 
 package session
 
-import "context"
+import (
+	"context"
+
+	"github.com/kfet/agent"
+	"github.com/kfet/fir/pkg/ai"
+)
 
 // sideQueryCtxKey is the private context key marking a side-query call.
 type sideQueryCtxKey struct{}
 
-// withSideQuery marks ctx as belonging to a side query.
-func withSideQuery(ctx context.Context) context.Context {
-	return context.WithValue(ctx, sideQueryCtxKey{}, true)
+// sideQueryMark is the value under sideQueryCtxKey.
+type sideQueryMark struct {
+	// mainTools is non-nil when the call replays main's transcript on main's
+	// model. The factory then attaches these tools and main's [ctx:] tags, so
+	// the request extends the prefix main has already cached.
+	mainTools []ai.Tool
 }
 
-// isSideQueryContext reports whether ctx was marked by withSideQuery.
-func isSideQueryContext(ctx context.Context) bool {
+// withSideQuery marks ctx as belonging to a side query. mainTools comes from
+// sideQueryMainTools; nil sends the call without tools.
+func withSideQuery(ctx context.Context, mainTools []ai.Tool) context.Context {
+	return context.WithValue(ctx, sideQueryCtxKey{}, sideQueryMark{mainTools})
+}
+
+// sideQueryFromContext returns the mark and whether ctx carries one.
+func sideQueryFromContext(ctx context.Context) (sideQueryMark, bool) {
 	if ctx == nil {
-		return false
+		return sideQueryMark{}, false
 	}
-	v, _ := ctx.Value(sideQueryCtxKey{}).(bool)
-	return v
+	m, ok := ctx.Value(sideQueryCtxKey{}).(sideQueryMark)
+	return m, ok
+}
+
+// sideQueryNoTools ends the question of a side query that carries main's
+// tools. Setting tool_choice instead would invalidate the messages cache.
+const sideQueryNoTools = "\n\n[This is a side question; the main task goes on without this reply. Answer only the question above, in text. Tools do not run here.]"
+
+// sideQueryMainTools returns the tools a side query on model (nil: main's)
+// must send to read main's prompt cache, or nil when it cannot read it.
+//
+// Tools lead Anthropic's cache key: a request without them misses everything
+// main has cached. Another model has its own cache, and the OpenAI-style APIs
+// get a separate prompt_cache_key for side queries, so there the schemas would
+// be pure cost. Main's server tools (off by default) are left out because the
+// provider would run them; with them on, a side query still misses.
+func (s *AgentSession) sideQueryMainTools(model *ai.Model) []ai.Tool {
+	main := s.Agent.State().Model
+	if main == nil || main.API != ai.ApiAnthropicMessages {
+		return nil
+	}
+	if model != nil && (model.ID != main.ID || model.Provider != main.Provider || model.API != main.API) {
+		return nil
+	}
+	// Non-nil: a session without tools still shares the prefix.
+	out := []ai.Tool{}
+	// The callback holds the agent lock.
+	s.Agent.UpdateTools(func(ts *agent.ToolSet) {
+		for _, t := range ts.Slice() {
+			out = append(out, t.Tool)
+		}
+	})
+	return out
+}
+
+func hasToolCall(content []ai.AssistantContent) bool {
+	for _, c := range content {
+		if c.ToolCall != nil {
+			return true
+		}
+	}
+	return false
 }

@@ -42,6 +42,12 @@
 // every single escalation; measured, not theorised. Assistant turns are
 // therefore skipped, at a cost of one trailing message of delta.
 //
+// # Sharing the executor's cache
+//
+// On the executor's own model the session layer also sends the executor's
+// tools and context tags (session.sideQueryMainTools), so the history
+// breakpoint reads what the executor already wrote.
+//
 // Anchors are keyed by the namespaced side-query session id, which already
 // embeds the model id (see SideQuerySessionID) — a chain fallback to a
 // different advisor model is a different cache namespace and must not reuse

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2236,8 +2237,8 @@ type SideQueryResult struct {
 }
 
 // SideQuery makes a one-shot, ephemeral LLM call using the current session
-// context plus the given question. No tools are provided and nothing is added
-// to the session history. Delegates to Agent.SimplePrompt which reuses the
+// context plus the given question. No tool ever runs and nothing is added to
+// the session history. Delegates to Agent.SimplePrompt which reuses the
 // agent's streamFn, api key resolution, and transport config.
 //
 // opts may be nil. When non-nil, the model/provider/effort overrides are
@@ -2300,9 +2301,6 @@ func (s *AgentSession) SideQueryStream(ctx context.Context, question string, opt
 	// agent.StripUnmatchedToolCalls.
 	msgs = agent.StripUnmatchedToolCalls(msgs)
 
-	// Append the side question.
-	msgs = append(msgs, agent.NewAgentMessage(ai.NewUserMsg(question, time.Now().UnixMilli())))
-
 	// Resolve overrides into Agent.SimplePrompt options.
 	var promptOpts *agent.SimplePromptOptions
 	if opts != nil && (opts.Model != "" || opts.Effort != "") {
@@ -2314,6 +2312,17 @@ func (s *AgentSession) SideQueryStream(ctx context.Context, question string, opt
 			}
 			promptOpts.Model = model
 		}
+	}
+
+	// Main's tools, when this call can read main's prompt cache. They are
+	// sent for the cache only: nothing on this path can run a tool.
+	var mainTools []ai.Tool
+	if opts == nil || opts.Messages == nil {
+		var model *ai.Model
+		if promptOpts != nil {
+			model = promptOpts.Model
+		}
+		mainTools = s.sideQueryMainTools(model)
 	}
 
 	// Translate AgentEvents into SideQueryDeltas as they fire. We only care
@@ -2347,12 +2356,32 @@ func (s *AgentSession) SideQueryStream(ctx context.Context, question string, opt
 	// is written from the stream goroutine and read only after
 	// SimplePromptStream returns, so an atomic keeps it race-free.
 	var resolvedReasoning atomic.Pointer[string]
-	sideQueryCtx := ai.WithReasoningObserver(withSideQuery(ctx), func(level ai.ThinkingLevel) {
-		lvl := string(level)
-		resolvedReasoning.Store(&lvl)
-	})
+	ask := func(tools []ai.Tool) (string, *ai.AssistantMessage, error) {
+		q := question
+		if tools != nil {
+			q += sideQueryNoTools
+		}
+		callCtx := ai.WithReasoningObserver(withSideQuery(ctx, tools), func(level ai.ThinkingLevel) {
+			lvl := string(level)
+			resolvedReasoning.Store(&lvl)
+		})
+		turn := append(slices.Clip(msgs), agent.NewAgentMessage(ai.NewUserMsg(q, time.Now().UnixMilli())))
+		return s.Agent.SimplePromptStream(callCtx, turn, promptOpts, onEvent)
+	}
 
-	text, msg, err := s.Agent.SimplePromptStream(sideQueryCtx, msgs, promptOpts, onEvent)
+	text, msg, err := ask(mainTools)
+	if err == nil && mainTools != nil && hasToolCall(msg.Content) {
+		// The model wanted a tool instead of answering. Ask again without
+		// tools: full price, but the caller gets an answer, not a marker.
+		// Text already streamed stays streamed; the result is authoritative.
+		first := msg.Usage
+		if text, msg, err = ask(nil); msg != nil {
+			msg.Usage.Input += first.Input
+			msg.Usage.Output += first.Output
+			msg.Usage.CacheRead += first.CacheRead
+			msg.Usage.CacheWrite += first.CacheWrite
+		}
+	}
 	resolvedEffort := ""
 	if v := resolvedReasoning.Load(); v != nil {
 		resolvedEffort = *v

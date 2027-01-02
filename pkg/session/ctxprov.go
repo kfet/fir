@@ -122,6 +122,27 @@ func applyContextProvenance(sessionID string, model *core.Model, prompt core.Con
 	return v.(*ctxRecorder).record(model, prompt)
 }
 
+// tagLikeMain tags a side query's prompt as applyContextProvenance tagged
+// main's, without recording a turn. Before main's first call nothing is cached,
+// so the prompt goes out untagged and the latch stays undecided.
+func tagLikeMain(sessionID string, prompt core.Context) core.Context {
+	v, ok := ctxRecorders.Load(sessionID)
+	if !ok {
+		return prompt
+	}
+	r := v.(*ctxRecorder)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.latched <= 0 {
+		return prompt
+	}
+	if file, sid := r.target(); file == "" || sid == "" {
+		return prompt
+	}
+	tagged, _ := CtxChunks(prompt, nil) // owners only label chunks, never tags
+	return tagged
+}
+
 func (r *ctxRecorder) record(model *core.Model, prompt core.Context) core.Context {
 	r.mu.Lock()
 	defer r.mu.Unlock()

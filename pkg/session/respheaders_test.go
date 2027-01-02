@@ -75,7 +75,7 @@ func TestDefaultStreamFn_RecordsResponseHeaders(t *testing.T) {
 
 	// Side queries and calls without a session id are not recorded.
 	report = map[string]string{"x": "1"}
-	call(withSideQuery(context.Background()), "rh-sess")
+	call(withSideQuery(context.Background(), nil), "rh-sess")
 	call(context.Background(), "")
 	if got := sess.ResponseHeadersFor(0); got != nil {
 		t.Fatalf("side query recorded: %v", got)

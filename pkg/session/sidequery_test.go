@@ -35,7 +35,7 @@ func (s *stubStream) install(t *testing.T) {
 	agent.DefaultStreamFn = func(ctx context.Context) agent.StreamFn {
 		// Mirror the real factory in defaultstream.go: resolve the marker
 		// once, at factory time, from the call's context.
-		sideQuery := isSideQueryContext(ctx)
+		_, sideQuery := sideQueryFromContext(ctx)
 		return func(model *core.Model, _ core.Context, opts *core.SimpleStreamOptions) *core.AssistantMessageEventStream {
 			if sideQuery {
 				opts = providers.ApplySideQueryOptions(model, opts)
@@ -101,14 +101,14 @@ func newSideQueryTestSession(t *testing.T) *AgentSession {
 }
 
 func TestSideQueryContextMarker(t *testing.T) {
-	if isSideQueryContext(context.Background()) {
+	if _, ok := sideQueryFromContext(context.Background()); ok {
 		t.Error("plain context must not be marked")
 	}
 	//nolint:staticcheck // deliberately exercising the nil-context guard
-	if isSideQueryContext(nil) {
+	if _, ok := sideQueryFromContext(nil); ok {
 		t.Error("nil context must not panic or be marked")
 	}
-	if !isSideQueryContext(withSideQuery(context.Background())) {
+	if _, ok := sideQueryFromContext(withSideQuery(context.Background(), nil)); !ok {
 		t.Error("marked context not detected")
 	}
 }
@@ -122,7 +122,7 @@ func TestDefaultStreamFnIsInstalled(t *testing.T) {
 	if agent.DefaultStreamFn == nil {
 		t.Fatal("agent.DefaultStreamFn is not installed; the side-query marker has no reader")
 	}
-	if agent.DefaultStreamFn(withSideQuery(context.Background())) == nil {
+	if agent.DefaultStreamFn(withSideQuery(context.Background(), nil)) == nil {
 		t.Error("the factory returned no stream function")
 	}
 }
