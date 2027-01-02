@@ -1353,6 +1353,8 @@ func runInteractiveMode(args *Args, noticeCh <-chan update.Notice) error {
 	// SetupResult so the main goroutine can shut it down race-free.
 	extDone := make(chan struct{})
 	var extResult atomic.Pointer[extension.SetupResult]
+	// Read before the goroutine starts: Run releases the reexec sidecar.
+	reexecData := mode.ReexecExtData()
 	if !args.NoExtensions && setup.extensionOpts != nil {
 		go func() {
 			defer close(extDone)
@@ -1376,7 +1378,7 @@ func runInteractiveMode(args *Args, noticeCh <-chan update.Notice) error {
 					es.Bridge.SetReloadMCPFn(reloadMCPCallback(&setup.mcpManager, setup.result.Session, setup.cwd, args))
 				}
 				refreshSessionModel(setup.result.Session, setup.result.Session.ModelRegistryRef())
-				es.EmitSessionStart(mode.ReexecExtData())
+				es.EmitSessionStart(reexecData)
 				mode.NotifyExtensionFailures(es.StartFailures())
 			}
 		}()

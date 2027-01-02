@@ -13,6 +13,18 @@ import (
 	"time"
 )
 
+// firProcs returns the command lines of the fir processes that use dir.
+func firProcs(dir string) string {
+	out, _ := exec.Command("ps", "-axww", "-o", "args=").Output()
+	var procs []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, firBinary) && strings.Contains(l, dir) {
+			procs = append(procs, l)
+		}
+	}
+	return strings.Join(procs, "\n")
+}
+
 // TestScheduleReexec_Tmux is an end-to-end test that drives a real fir binary
 // inside a tmux session to verify that /schedule entries survive a /reexec.
 //
@@ -71,15 +83,16 @@ func TestScheduleReexec_Tmux(t *testing.T) {
 		return string(out)
 	}
 
-	waitFor := func(want string, timeout time.Duration) bool {
-		deadline := time.Now().Add(timeout)
-		for time.Now().Before(deadline) {
-			if strings.Contains(capturePane(), want) {
+	poll := func(cond func() bool, timeout time.Duration) bool {
+		for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if cond() {
 				return true
 			}
-			time.Sleep(300 * time.Millisecond)
 		}
 		return false
+	}
+	waitFor := func(want string, timeout time.Duration) bool {
+		return poll(func() bool { return strings.Contains(capturePane(), want) }, timeout)
 	}
 
 	sendKeys := func(keys string) {
@@ -98,6 +111,10 @@ func TestScheduleReexec_Tmux(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = tmuxRun("kill-session", "-t", sessionName)
+		// fir writes to projectDir until it exits; t.TempDir removes it next.
+		if !poll(func() bool { return !strings.Contains(firProcs(projectDir), projectDir) }, 20*time.Second) {
+			t.Errorf("fir outlived its terminal:\n%s", firProcs(projectDir))
+		}
 	})
 
 	// ── launch fir inside the tmux pane ───────────────────────────────
@@ -151,8 +168,15 @@ func TestScheduleReexec_Tmux(t *testing.T) {
 	// data, the schedule extension restores the schedule, and set_status
 	// is called with "⏰ ...".
 	//
-	// We wait for ⏰ to re-appear in the pane, which means the schedule
-	// was successfully persisted through the reexec.
+	// The pane still shows the old process's ⏰, so wait for the new process
+	// (only it runs with --session) and clear the pane first. A ⏰ after that
+	// means the schedule was persisted through the reexec.
+	if !poll(func() bool { return strings.Contains(firProcs(projectDir), " --session ") }, 20*time.Second) {
+		t.Fatalf("fir did not reexec; pane:\n%s", capturePane())
+	}
+	if err := tmuxRun("send-keys", "-R", "-t", sessionName); err != nil {
+		t.Fatal(err)
+	}
 	if !waitFor("⏰", 20*time.Second) {
 		t.Logf("pane content after /reexec:\n%s", capturePane())
 		t.Fatal("schedule status '⏰' did not reappear after /reexec within 20s.\n" +

@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Fixed
+- `/reexec` and `/update` keep `/schedule` timers and other data that extensions save for the restart. Before, fir dropped it.
+- Interactive mode: fir exits when its terminal closes during `/reexec` or `/update`. Before, the new process could stay alive without a terminal.
 - Side queries on the session's own Anthropic model (`aside`, auto naming, quick replies) read the main conversation from the prompt cache. Before, each one paid to write the transcript to the cache again. The request now carries the same tools and context tags as the main turn; fir never runs a tool from a side query.
 - `bash` tool and `!cmd`: an interactive shell in a command (`zsh -i`) no longer takes the terminal from fir and leaves it stopped in the background. Commands now run without a controlling terminal: `/dev/tty` prompts (sudo, ssh) fail instead of hanging, and a `sudo -v` in your terminal may not carry over to commands that fir runs.
 - `notify` skill: works from the `bash` tool without a controlling terminal, and no longer exits 1 in Kitty when the body is empty.

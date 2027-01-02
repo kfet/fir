@@ -624,8 +624,8 @@ func killOrphanedExtensions(pids []int) int {
 
 // ReexecExtData returns per-extension session data that was saved before the
 // last /reexec.  Non-nil only when this process was started by /reexec and
-// the sidecar contained extension data.  Used by app.go to pass the data to
-// EmitSessionStart before Run() is called.
+// the sidecar contained extension data.  Call it after Init and before Run,
+// which releases the sidecar.
 func (m *InteractiveMode) ReexecExtData() map[string]map[string]string {
 	if m.reexecSidecar == nil {
 		return nil

@@ -4,6 +4,7 @@ package interactive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -31,6 +32,7 @@ import (
 	"github.com/kfet/fir/pkg/update"
 	"github.com/kfet/pinoauth"
 	"github.com/kfet/tui"
+	"golang.org/x/term"
 )
 
 // version is set via SetVersion before Run. It is read from the TUI render
@@ -753,6 +755,14 @@ func (m *InteractiveMode) Run() error {
 	// Note: in raw mode Ctrl+C is handled as input (\x03), not as SIGINT.
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	// A terminal that closed during a /reexec sent its SIGHUP to the old
+	// process image. This one gets no signal, so it must look.
+	if terminalGone(int(os.Stdin.Fd())) {
+		firlog.Warn("terminal is gone; exiting")
+		m.running = false
+		m.Shutdown()
+		return nil
+	}
 	go m.watchSignals(sigCh, os.Exit, signalExitGrace)
 
 	// Restore sidecar state from a previous reexec (queued messages, editor text).
@@ -774,6 +784,12 @@ func (m *InteractiveMode) Run() error {
 
 	m.shutdown()
 	return nil
+}
+
+// terminalGone reports whether fd is a terminal that has hung up.
+func terminalGone(fd int) bool {
+	_, err := term.GetState(fd)
+	return errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENXIO)
 }
 
 // signalExitGrace bounds a signal-driven shutdown. After a hangup the tty is
