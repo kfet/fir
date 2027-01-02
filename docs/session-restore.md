@@ -81,6 +81,30 @@ the current command line still win.
 
 ACP keeps only protocol behaviour (`pkg/modes/acp/restore.go`):
 
+- Session ids (`ids.go`, `identity.go`). The handle is a session's identity;
+  the transcript UUID is storage. `session/list` returns, for each transcript:
+  1. its handle, when the handle means this transcript now: it is bound to it
+     or, when the binding is lost, this is the newest transcript in the project
+     directory whose saved state names the handle;
+  2. else its own UUID (CLI sessions, the ancestor a handoff left behind);
+  3. else its file name without `.jsonl`, when the UUID is itself a handle that
+     moved to another transcript (a fork, or a session first opened by UUID,
+     that was then handed off). A transcript with no UUID in its name has its
+     path in place of the UUID.
+
+  Each listed id is unique and opens the transcript it was listed for.
+  Archived transcripts never use saved handles: those belong to other hosts.
+- Incoming ids can also be a transcript UUID or path (older builds listed
+  them). The dispatcher maps every incoming id to the id above before any
+  handler runs, so one transcript is never live twice. The connection keeps
+  the id the client used as an alias: updates go out under it, and it keeps
+  meaning that session after a handoff. This alias does not survive a restart:
+  a new connection gets the ancestor for the ancestor's UUID.
+- A path counts only when its file name is a transcript name
+  (`store.IsTranscriptName`) and the file exists. Sidecars such as
+  `.state.jsonl` and `ctx-*.jsonl` give session-not-found.
+- The list reads only the end of each state file (`store.SavedHandle`), and
+  again only when the file changed.
 - The ACP `sessionId` is the session's **handle**; core points it at the
   current transcript on every save, so a prompt on a reaped `sessionId` —
   even after a fir restart — rebuilds the session in place.
@@ -95,9 +119,9 @@ ACP keeps only protocol behaviour (`pkg/modes/acp/restore.go`):
 - `session/close` frees the session's resources and keeps the handle, so the
   client can resume it. `session/release` also forgets the handle. Handles
   untouched for 30 days are pruned.
-- `session/load`/`resume` of a `sessionId` with no handle searches the cwd's
-  transcripts for the newest one whose saved state names that handle. When
-  there is none, the request fails with session-not-found (-32001). It never
+- `session/load`/`resume`/`fork`/`delete`/`set_title` of a `sessionId` with no
+  binding look for the newest transcript whose saved state names that handle,
+  first in the cwd's project directory. When there is none, or it was deleted, the request fails with session-not-found (-32001). It never
   opens an empty session.
 - Legacy v1.24.0 `<agentDir>/acp-sessions/<hash>.json` configs are migrated to
   state + handle on first use of their `sessionId` and deleted; leftovers age

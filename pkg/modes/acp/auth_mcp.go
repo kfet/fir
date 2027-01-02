@@ -65,6 +65,7 @@ func (pa *firAgent) authenticateMCP(reqCtx context.Context, methodID, server str
 	if in.SessionID == "" {
 		return acpsdk.AuthenticateResponse{}, fmt.Errorf("auth method %q requires _meta.auth.sessionId", methodID)
 	}
+	in.SessionID = pa.canonicalID(in.SessionID, "") // nested, so the dispatcher did not see it
 	entry, err := pa.rehydrateForPrompt(reqCtx, in.SessionID)
 	if err != nil {
 		return acpsdk.AuthenticateResponse{}, fmt.Errorf("session %s: %w", in.SessionID, err)

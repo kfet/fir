@@ -3,11 +3,9 @@ package acp
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
-	"github.com/google/uuid"
 
 	firlog "github.com/kfet/fir/pkg/log"
 	"github.com/kfet/fir/pkg/session/store"
@@ -34,16 +32,7 @@ func (pa *firAgent) SetSessionTitle(_ context.Context, params acpsdk.UnstableSet
 		return acpsdk.UnstableSetSessionTitleResponse{Title: entry.session.GetSessionName()}, nil
 	}
 
-	path := pa.resolveTranscript(id)
-	if !fileExists(path) {
-		path = ""
-		// A bare id must be a full UUID: transcript lookup matches a
-		// substring of the file name, so a fragment could hit another
-		// session. session/list ids are transcript paths.
-		if _, err := uuid.Parse(id); err == nil || strings.Contains(id, string(filepath.Separator)) {
-			path = pa.resolveSessionFilePath(id, "")
-		}
-	}
+	path := pa.findTranscript(id, "")
 	if path == "" {
 		return acpsdk.UnstableSetSessionTitleResponse{}, newSessionNotFound(id)
 	}

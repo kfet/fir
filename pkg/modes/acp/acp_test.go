@@ -662,7 +662,7 @@ func TestResumeSession_DuplicateIDCleansUpOldSession(t *testing.T) {
 	t.Setenv("FIR_AGENT_DIR", agentDir)
 
 	// Create a fake session file inside the sessions dir.
-	sessionPath := filepath.Join(sessionsDir, "my-session.json")
+	sessionPath := filepath.Join(sessionsDir, "my-session.jsonl")
 	if err := os.WriteFile(sessionPath, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}

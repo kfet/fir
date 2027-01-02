@@ -51,10 +51,10 @@ func rawMethodHandler(pa *firAgent, wn *writeNotifier) acpsdk.MethodHandler {
 	sessionCancels := map[string]func(){}
 
 	var dispatch acpsdk.MethodHandler
-	// Every handler sees the canonical session UUID; the response goes out
+	// Every handler sees the canonical session id; the response goes out
 	// under the id the client used (ids.go).
 	wrapped := func(ctx context.Context, method string, params json.RawMessage) (any, *acpsdk.RequestError) {
-		resp, rerr := dispatch(ctx, method, pa.ids.inbound(params))
+		resp, rerr := dispatch(ctx, method, pa.inboundParams(params))
 		return pa.ids.outbound(resp), rerr
 	}
 	dispatch = func(ctx context.Context, method string, params json.RawMessage) (any, *acpsdk.RequestError) {

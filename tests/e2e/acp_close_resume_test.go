@@ -28,7 +28,15 @@ type acpClient struct {
 
 func startACPClient(t *testing.T, agentDir string) *acpClient {
 	t.Helper()
-	cmd := exec.Command(firBinary, "--mode", "acp", "--no-extensions", "--provider", "mock", "--model", "mock-model")
+	c := startACPProcess(t, agentDir, "--no-extensions", "--provider", "mock", "--model", "mock-model")
+	c.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}})
+	return c
+}
+
+// startACPProcess starts `fir --mode acp args...` without initializing it.
+func startACPProcess(t *testing.T, agentDir string, args ...string) *acpClient {
+	t.Helper()
+	cmd := exec.Command(firBinary, append([]string{"--mode", "acp"}, args...)...)
 	cmd.Env = append(os.Environ(), "FIR_AGENT_DIR="+agentDir)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
@@ -64,12 +72,23 @@ func startACPClient(t *testing.T, agentDir string) *acpClient {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-	c.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}})
 	return c
 }
 
-// call sends one request, skips notifications, and returns the result.
+// call sends one request and returns its result. An error response fails the
+// test.
 func (c *acpClient) call(method string, params any) map[string]any {
+	c.t.Helper()
+	m := c.request(method, params)
+	if m["error"] != nil {
+		c.t.Fatalf("%s: %v", method, m["error"])
+	}
+	result, _ := m["result"].(map[string]any)
+	return result
+}
+
+// request sends one request, skips notifications, and returns the response.
+func (c *acpClient) request(method string, params any) map[string]any {
 	c.t.Helper()
 	c.nextID++
 	req, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": c.nextID, "method": method, "params": params})
@@ -89,11 +108,7 @@ func (c *acpClient) call(method string, params any) map[string]any {
 			if m["id"] != float64(c.nextID) || m["method"] != nil {
 				continue
 			}
-			if m["error"] != nil {
-				c.t.Fatalf("%s: %v", method, m["error"])
-			}
-			result, _ := m["result"].(map[string]any)
-			return result
+			return m
 		case <-timeout:
 			c.t.Fatalf("%s: no response", method)
 		}
@@ -132,6 +147,10 @@ func TestACP_CloseThenResume_KeepsHistory(t *testing.T) {
 			c.call("session/close", map[string]any{"sessionId": sid})
 			if restart {
 				c = startACPClient(t, agentDir)
+			}
+			listed, _ := c.call("session/list", map[string]any{"cwd": cwd})["sessions"].([]any)
+			if len(listed) != 1 || listed[0].(map[string]any)["sessionId"] != sid {
+				t.Errorf("session/list = %v, want one session with id %s", listed, sid)
 			}
 			setup["sessionId"] = sid
 			c.call("session/resume", setup)

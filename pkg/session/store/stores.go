@@ -209,13 +209,29 @@ func writableSessionDir(cwd string) string {
 	return filepath.Join(r.def.Path, encodeCwd(cwd))
 }
 
+// sidecarPrefixes start the names of the per-session logs fir's extensions
+// write next to transcripts as <prefix><session id>.jsonl.
+var sidecarPrefixes = []string{"bookmarks-", "ctx-", "turn-collapse-"}
+
 // IsTranscriptName reports whether a session-dir file name is a transcript:
-// <name>.jsonl, not a bookmarks/ctx log or a <transcript>.jsonl.state.jsonl.
+// <name>.jsonl, not an extension's log (sidecarPrefixes) or a
+// <transcript>.jsonl.state.jsonl. The name need not be <timestamp>_<uuid>.
 func IsTranscriptName(name string) bool {
-	return strings.HasSuffix(name, ".jsonl") &&
-		strings.Count(name, ".jsonl") == 1 &&
-		!strings.HasPrefix(name, "bookmarks-") &&
-		!strings.HasPrefix(name, "ctx-")
+	if !strings.HasSuffix(name, ".jsonl") || strings.Count(name, ".jsonl") != 1 {
+		return false
+	}
+	for _, p := range sidecarPrefixes {
+		if strings.HasPrefix(name, p) {
+			return false
+		}
+	}
+	return true
+}
+
+// isSidecarName reports whether name is a .jsonl file fir writes next to
+// transcripts that is not itself one.
+func isSidecarName(name string) bool {
+	return strings.HasSuffix(name, ".jsonl") && !IsTranscriptName(name)
 }
 
 // Key is a session's unique catalog key, "<store>:<session id>": the same

@@ -16,7 +16,6 @@ import (
 	firlog "github.com/kfet/fir/pkg/log"
 	"github.com/kfet/fir/pkg/models"
 	"github.com/kfet/fir/pkg/session"
-	"github.com/kfet/fir/pkg/session/store"
 )
 
 // Session options (ACP v1, sessionCapabilities.options): session/options
@@ -186,14 +185,11 @@ func (pa *firAgent) sessionOptions(_ context.Context, params SessionOptionsReque
 
 	transcript := ""
 	if params.SessionId != nil && *params.SessionId != "" {
-		sid := *params.SessionId
-		if entry := pa.lookupSession(canonicalSessionID(sid)); entry != nil {
+		sid := pa.canonicalID(*params.SessionId, params.Cwd)
+		if entry := pa.lookupSession(sid); entry != nil {
 			return SessionOptionsResponse{ConfigOptions: configOptionsForClient(entry)}, nil
 		}
-		transcript = pa.resolveSessionFilePath(canonicalSessionID(sid), params.Cwd)
-		if transcript == "" && pa.agentDir != "" {
-			transcript = store.ResolveHandle(pa.agentDir, canonicalSessionID(sid))
-		}
+		transcript = pa.findTranscript(sid, params.Cwd)
 		if transcript == "" {
 			return SessionOptionsResponse{}, &acpsdk.RequestError{
 				Code:    ResourceNotFoundError,

@@ -7,7 +7,6 @@ import (
 	"os"
 
 	acpsdk "github.com/coder/acp-go-sdk"
-	"github.com/google/uuid"
 
 	firlog "github.com/kfet/fir/pkg/log"
 	"github.com/kfet/fir/pkg/session/store"
@@ -39,13 +38,7 @@ func (pa *firAgent) DeleteSession(ctx context.Context, params acpsdk.DeleteSessi
 	}
 	pa.mu.Unlock()
 	if path == "" {
-		// Transcript lookup matches a substring of the file name, so only a
-		// full session UUID may select a file; a fragment could hit another
-		// session.
-		if _, err := uuid.Parse(id); err != nil {
-			return acpsdk.DeleteSessionResponse{}, newSessionNotFound(id)
-		}
-		path = pa.resolveSessionFilePath(id, "")
+		path = pa.findTranscript(id, "")
 	}
 	if path == "" {
 		return acpsdk.DeleteSessionResponse{}, newSessionNotFound(id)

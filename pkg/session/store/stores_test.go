@@ -362,6 +362,7 @@ func TestFileNameHelpers(t *testing.T) {
 	for name, want := range map[string]bool{
 		"2026_x.jsonl": true, "my-session.jsonl": true,
 		"bookmarks-x.jsonl": false, "ctx-x.jsonl": false,
+		"turn-collapse-x.jsonl": false, "x.jsonl.state.jsonl.state.jsonl": false,
 		"2026_x.jsonl.state.jsonl": false, "x.jsonl.meta.json": false,
 	} {
 		if IsTranscriptName(name) != want {

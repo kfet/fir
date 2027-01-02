@@ -13,15 +13,19 @@ import (
 
 // Session identity on the ACP wire.
 //
-// A session's one canonical id is the bare UUID that names its transcript
-// (<timestamp>_<uuid>.jsonl). session/new, list, resume, load, fork and every
-// session/update use it. Older fir builds handed out the transcript path from
-// session/list, and clients persisted it, so a path is still accepted as input
-// forever: the dispatcher normalises it to the UUID before any handler runs,
-// so one session can never be live under two keys. The path a client sent is
-// kept as (a) a lookup hint, so the exact file it named is opened, and (b) a
-// per-connection alias, so that session's responses and notifications go out
-// under the id the client used. The cwd is only a lookup hint and list filter,
+// A session's one id is its handle: the id session/new returned, which core
+// keeps bound to the session's current transcript (store.BindHandle). The
+// UUID that names a transcript (<timestamp>_<uuid>.jsonl) is storage: after a
+// handoff the handle means the new transcript, and the old one keeps only its
+// own UUID. A transcript no handle means (a CLI session, the ancestor left by
+// a handoff) has its own UUID as id. identity.go maps between the two.
+//
+// Clients also hold older ids: transcript UUIDs and transcript paths that
+// session/list returned in earlier builds. The dispatcher normalises every
+// incoming id before any handler runs, so one transcript can never be live
+// under two keys. The id a client sent is kept as a per-connection alias: the
+// session's responses and notifications go out under it, and it keeps meaning
+// that session after a handoff. The cwd is only a lookup hint and list filter,
 // never part of identity.
 
 // isPathSessionID reports whether id is a transcript path rather than a UUID.
@@ -42,31 +46,21 @@ func sessionUUIDFromPath(path string) string {
 	return name
 }
 
-// canonicalSessionID maps a client-supplied id to the canonical UUID. Ids
-// that are not paths, and paths with no UUID in the name, are returned as is.
-func canonicalSessionID(id string) string {
-	if !isPathSessionID(id) {
-		return id
-	}
-	if u := sessionUUIDFromPath(id); u != "" {
-		return u
-	}
-	return id
-}
-
-// sessionIDs holds the per-connection path aliases and lookup hints. The zero
+// sessionIDs holds the per-connection aliases and lookup hints. The zero
 // value is ready to use.
 type sessionIDs struct {
 	mu      sync.Mutex
-	aliases map[string]string // uuid -> path id the client uses
-	hints   map[string]string // uuid -> path the client last named
+	aliases map[string]string // session id -> other id the client uses
+	hints   map[string]string // session id -> id the client last used for it
+	files   map[string]string // session id -> transcript that id named
 	n       atomic.Int32      // len(aliases); lets outbound skip work
 }
 
-// note records what the client called a session. A path id becomes the
-// session's alias and lookup hint; the bare UUID clears the alias (the client
-// has switched to canonical ids).
-func (s *sessionIDs) note(clientID, canonical string) {
+// note records that the client called a session by clientID, which named
+// transcript. Another id than the canonical one becomes the session's alias
+// and lookup hint; the canonical one clears the alias (the client has
+// switched).
+func (s *sessionIDs) note(clientID, canonical, transcript string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if clientID == canonical {
@@ -79,10 +73,28 @@ func (s *sessionIDs) note(clientID, canonical string) {
 	if s.aliases == nil {
 		s.aliases = map[string]string{}
 		s.hints = map[string]string{}
+		s.files = map[string]string{}
 	}
 	s.aliases[canonical] = clientID
 	s.hints[canonical] = clientID
+	s.files[canonical] = transcript
 	s.n.Store(int32(len(s.aliases)))
+}
+
+// aliased returns the session id for which clientID is the current alias, or
+// "".
+func (s *sessionIDs) aliased(clientID string) string {
+	if s.n.Load() == 0 {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for canonical, a := range s.aliases {
+		if a == clientID {
+			return canonical
+		}
+	}
+	return ""
 }
 
 // drop forgets id's alias and hint (the session is released or deleted).
@@ -91,14 +103,22 @@ func (s *sessionIDs) drop(id string) {
 	defer s.mu.Unlock()
 	delete(s.aliases, id)
 	delete(s.hints, id)
+	delete(s.files, id)
 	s.n.Store(int32(len(s.aliases)))
 }
 
-// hint returns the transcript path the client last named for id, or "".
+// hint returns the id the client last used for id, or "".
 func (s *sessionIDs) hint(id string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.hints[id]
+}
+
+// file returns the transcript the client last named for id, or "".
+func (s *sessionIDs) file(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.files[id]
 }
 
 // alias returns the id the client uses for canonical id.
@@ -114,9 +134,10 @@ func (s *sessionIDs) alias(id string) string {
 	return id
 }
 
-// inbound normalises a request's top-level sessionId to the canonical UUID
-// and records any path alias. Params without a string sessionId pass through.
-func (s *sessionIDs) inbound(params json.RawMessage) json.RawMessage {
+// inboundParams normalises a request's top-level sessionId to the session's
+// one id and records any alias. Params without a string sessionId pass
+// through.
+func (pa *firAgent) inboundParams(params json.RawMessage) json.RawMessage {
 	if !strings.Contains(string(params), `"sessionId"`) {
 		return params
 	}
@@ -124,13 +145,14 @@ func (s *sessionIDs) inbound(params json.RawMessage) json.RawMessage {
 	if err := json.Unmarshal(params, &m); err != nil {
 		return params
 	}
-	var id string
+	var id, cwd string
 	if err := json.Unmarshal(m["sessionId"], &id); err != nil || id == "" {
 		return params
 	}
-	canonical := canonicalSessionID(id)
-	s.note(id, canonical)
+	_ = json.Unmarshal(m["cwd"], &cwd) // optional lookup hint
+	canonical := pa.canonicalID(id, cwd)
 	if canonical == id {
+		pa.ids.note(id, id, "")
 		return params
 	}
 	m["sessionId"], _ = json.Marshal(canonical) // a string: cannot fail

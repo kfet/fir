@@ -90,10 +90,13 @@ func danglingToolUse(ctx SessionContext) bool {
 // id fragment) matched against file names in sessionDir, then in every
 // project directory under sessionsRoot, then under each extra (read-only)
 // store. A "<label>:<id>" ref searches only the store with that label.
-// Returns "" if nothing matches. Opening a match inside a read-only store
+// Returns "" if nothing matches, or for a path to a transcript's sidecar. Opening a match inside a read-only store
 // forks it into the default store (see OpenSessionStore).
 func ResolveSessionRef(ref, sessionDir, sessionsRoot string) string {
 	if ref == "" {
+		return ""
+	}
+	if isSidecarName(filepath.Base(ref)) {
 		return ""
 	}
 	if fi, err := os.Stat(ref); err == nil && !fi.IsDir() {

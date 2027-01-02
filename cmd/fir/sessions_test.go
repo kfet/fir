@@ -43,6 +43,7 @@ func sessionsFixture(t *testing.T) (local, zbox string) {
 	lp := write(local, "2026-10-02T00-00-00-0Z", "local-1", "the needle here", 0, false)
 	os.WriteFile(filepath.Join(filepath.Dir(lp), "bookmarks-local-1.jsonl"), []byte(`{"_bookmark_note":"orient: needle map"}`+"\n"), 0o644)
 	os.WriteFile(filepath.Join(filepath.Dir(lp), "ctx-local-1.jsonl"), []byte(`{"needle":1}`+"\n"), 0o644)
+	os.WriteFile(filepath.Join(filepath.Dir(lp), "turn-collapse-local-1.jsonl"), []byte(`{"needle":1}`+"\n"), 0o644)
 	write(zbox, "2026-09-01T00-00-00-0Z", "zbox-1", "older NEEDLE there", 2*time.Hour, true)
 	return local, zbox
 }
@@ -118,7 +119,7 @@ func TestSessionsSearch(t *testing.T) {
 			t.Errorf("line %d = %q, want prefix %q", i, lines[i], w)
 		}
 	}
-	if strings.Contains(out, "ctx-") {
+	if strings.Contains(out, "ctx-") || strings.Contains(out, "turn-collapse-") {
 		t.Error("ctx logs must be excluded")
 	}
 	if !strings.Contains(lines[2], ".jsonl:2\t") {

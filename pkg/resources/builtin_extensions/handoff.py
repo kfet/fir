@@ -771,9 +771,8 @@ def _sibling_transcript(bm_path: str) -> str:
     except OSError:
         return ""
     for name in names:
-        if name.startswith("bookmarks-") or not name.endswith(".jsonl"):
-            continue
-        if name.endswith(f"{sid}.jsonl"):
+        # Not a bare suffix match: ctx-<sid>.jsonl and other logs end so too.
+        if name == f"{sid}.jsonl" or name.endswith(f"_{sid}.jsonl"):
             return os.path.join(d, name)
     return ""
 

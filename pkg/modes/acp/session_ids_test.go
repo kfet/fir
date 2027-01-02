@@ -73,9 +73,6 @@ func TestSessionUUIDFromPath(t *testing.T) {
 			t.Errorf("sessionUUIDFromPath(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := canonicalSessionID("/s/2026_not-a-uuid.jsonl"); got != "/s/2026_not-a-uuid.jsonl" {
-		t.Errorf("path without uuid must pass through, got %q", got)
-	}
 }
 
 func TestListSessions_ReturnsUUID(t *testing.T) {
@@ -120,20 +117,20 @@ func TestResume_PathAndUUIDHitSameLiveSession(t *testing.T) {
 
 // Every request naming a session by path reaches handlers as the UUID.
 func TestInbound_NormalisesPathOnEveryMethod(t *testing.T) {
-	var s sessionIDs
+	pa, _ := newRehydrateAgent(t)
 	path := "/s/--p--/2026_" + idsTestUUID + ".jsonl"
 	for _, method := range []string{"session/prompt", "session/cancel", "session/close", "session/delete", "session/set_title", "session/fork", SteerMethod} {
 		raw, _ := json.Marshal(map[string]any{"sessionId": path, "x": method})
 		var got map[string]any
-		if err := json.Unmarshal(s.inbound(raw), &got); err != nil {
+		if err := json.Unmarshal(pa.inboundParams(raw), &got); err != nil {
 			t.Fatal(err)
 		}
 		if got["sessionId"] != idsTestUUID || got["x"] != method {
 			t.Errorf("%s: params = %v", method, got)
 		}
 	}
-	if s.hint(idsTestUUID) != path {
-		t.Errorf("hint = %q, want %q", s.hint(idsTestUUID), path)
+	if pa.ids.hint(idsTestUUID) != path {
+		t.Errorf("hint = %q, want %q", pa.ids.hint(idsTestUUID), path)
 	}
 }
 
@@ -158,7 +155,7 @@ func (l *lockedBuf) String() string {
 // that path; once it uses the UUID, it hears the UUID. Other sessions are
 // untouched.
 func TestAlias_EchoesPathToPathClients(t *testing.T) {
-	pa := &firAgent{sessions: map[string]*firSession{}}
+	pa, _ := newRehydrateAgent(t)
 	out := &lockedBuf{}
 	pr, pw := io.Pipe()
 	t.Cleanup(func() { pw.Close() })
@@ -166,7 +163,7 @@ func TestAlias_EchoesPathToPathClients(t *testing.T) {
 	rc := &rawConn{conn: conn, ids: &pa.ids}
 
 	path := "/s/--p--/2026_" + idsTestUUID + ".jsonl"
-	pa.ids.inbound(json.RawMessage(`{"sessionId":"` + path + `"}`))
+	pa.inboundParams(json.RawMessage(`{"sessionId":"` + path + `"}`))
 
 	send := func(id string) string {
 		before := len(out.String())
@@ -189,7 +186,7 @@ func TestAlias_EchoesPathToPathClients(t *testing.T) {
 		t.Errorf("response not aliased: %v", m)
 	}
 
-	pa.ids.inbound(json.RawMessage(`{"sessionId":"` + idsTestUUID + `"}`))
+	pa.inboundParams(json.RawMessage(`{"sessionId":"` + idsTestUUID + `"}`))
 	if got := send(idsTestUUID); !strings.Contains(got, `"sessionId":"`+idsTestUUID+`"`) {
 		t.Errorf("alias not cleared after UUID use: %s", got)
 	}
@@ -206,7 +203,7 @@ func TestRehydrate_FindsHandleBoundUnderPath(t *testing.T) {
 	if pa.canRehydrate(idsTestUUID) {
 		t.Fatal("UUID resolved with no alias recorded; fixture is wrong")
 	}
-	pa.ids.inbound(json.RawMessage(`{"sessionId":"` + path + `"}`))
+	pa.inboundParams(json.RawMessage(`{"sessionId":"` + path + `"}`))
 	if got := pa.resolveTranscript(idsTestUUID); got != path {
 		t.Fatalf("resolveTranscript(uuid) = %q, want %q", got, path)
 	}
@@ -218,7 +215,7 @@ func TestForgetSession_DropsHandleBoundUnderPath(t *testing.T) {
 	if err := store.BindHandle(pa.agentDir, path, path); err != nil {
 		t.Fatal(err)
 	}
-	pa.ids.inbound(json.RawMessage(`{"sessionId":"` + path + `"}`))
+	pa.inboundParams(json.RawMessage(`{"sessionId":"` + path + `"}`))
 	if !pa.forgetSession(idsTestUUID) {
 		t.Fatal("forgetSession reported nothing bound")
 	}

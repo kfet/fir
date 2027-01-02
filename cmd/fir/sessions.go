@@ -427,19 +427,19 @@ func collectSearchFiles(cwd, label, kind string, cutoff time.Time) []searchFile 
 			}
 			for _, de := range des {
 				name := de.Name()
-				if de.IsDir() || !strings.HasSuffix(name, ".jsonl") || strings.Count(name, ".jsonl") != 1 {
+				if de.IsDir() {
 					continue
 				}
 				f := searchFile{store: st.Label, path: filepath.Join(d, name)}
 				switch {
-				case strings.HasPrefix(name, "ctx-"):
-					continue
-				case strings.HasPrefix(name, "bookmarks-"):
+				case strings.HasPrefix(name, "bookmarks-") && strings.HasSuffix(name, ".jsonl"):
 					f.kind = "bookmark"
 					f.id = strings.TrimSuffix(strings.TrimPrefix(name, "bookmarks-"), ".jsonl")
 					if info, err := de.Info(); err == nil {
 						f.when = info.ModTime()
 					}
+				case !store.IsTranscriptName(name):
+					continue
 				default:
 					f.kind = "transcript"
 					f.id = store.SessionIDFromFileName(name)

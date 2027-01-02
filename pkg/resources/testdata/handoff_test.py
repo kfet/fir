@@ -805,6 +805,15 @@ class TestBookmarkMigration(unittest.TestCase):
         rows = _read_jsonl(self.bookmarks)
         self.assertEqual(rows[0]["_bookmark_note"], "the fix")
 
+    def test_sibling_transcript_is_not_another_log(self) -> None:
+        d = os.path.dirname(self.bookmarks)
+        sid = os.path.basename(self.bookmarks)[len("bookmarks-") : -len(".jsonl")]
+        os.remove(self.transcript)
+        for prefix in ("ctx-", "turn-collapse-"):
+            with open(os.path.join(d, f"{prefix}{sid}.jsonl"), "w"):
+                pass
+        self.assertEqual(self.handoff._sibling_transcript(self.bookmarks), "")
+
     def test_run_migration_once_repairs_and_marks_done(self) -> None:
         self.handoff._run_migration_once(self.transcript)
         rows = _read_jsonl(self.bookmarks)

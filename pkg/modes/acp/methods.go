@@ -472,6 +472,8 @@ func (pa *firAgent) listSessionsLocal(_ context.Context, params ListSessionsRequ
 		return allSessions[i].Modified.After(allSessions[j].Modified)
 	})
 
+	x := pa.identities()
+	usedIDs := make(map[string]bool, len(allSessions))
 	infos := make([]SessionInfo, 0, len(allSessions))
 	for _, s := range allSessions {
 		// Skip empty/header-only sessions ("stillborn" sessions left by a
@@ -494,10 +496,15 @@ func (pa *firAgent) listSessionsLocal(_ context.Context, params ListSessionsRequ
 			}
 			title = &msg
 		}
-		id := sessionUUIDFromPath(s.Path)
-		if id == "" {
-			id = s.Path // no UUID in the file name: the path is all there is
+		id := x.idOf(s.Path)
+		if usedIDs[id] || pa.ids.aliased(id) != "" {
+			// The same session id can exist in two stores, and the client
+			// can use this transcript's UUID for the session that left it.
+			if id = transcriptStem(s.Path); usedIDs[id] {
+				id = s.Path
+			}
 		}
+		usedIDs[id] = true
 		info := SessionInfo{
 			SessionId: id,
 			Cwd:       s.Cwd,
@@ -532,22 +539,14 @@ func (pa *firAgent) resumeSessionLocal(ctx context.Context, params ResumeSession
 		}
 	}
 
-	// Validate session path is within any known sessions directory to prevent traversal.
-	// If the sessionId is a bare UUID (from session/new), resolve it to the actual
-	// session file path by searching known session directories.
 	agentDir := resolveAgentDir()
-	// A path id names the same session as its UUID: key the live session by
-	// the UUID and open the exact file the client named (ids.go).
-	if canonical := canonicalSessionID(params.SessionId); canonical != params.SessionId {
-		pa.ids.note(params.SessionId, canonical)
-		params.SessionId = canonical
-	}
-	sessionPath := params.SessionId
-
-	// Check if sessionId looks like a UUID (not a file path).
-	if !isPathSessionID(params.SessionId) {
-		sessionPath = pa.findTranscript(params.SessionId, cwd)
-		if sessionPath == "" {
+	// The dispatcher has done this already; direct callers have not.
+	params.SessionId = pa.canonicalID(params.SessionId, cwd)
+	sessionPath := pa.findTranscript(params.SessionId, cwd)
+	if sessionPath == "" {
+		if isPathSessionID(params.SessionId) && !isValidSessionPath(params.SessionId, agentDir) {
+			sessionPath = params.SessionId // rejected below
+		} else {
 			// Never open an empty session under this ID: the client would
 			// lose the conversation and not know it.
 			return ResumeSessionResponse{}, newSessionNotFound(params.SessionId)
@@ -572,8 +571,6 @@ func (pa *firAgent) resumeSessionLocal(ctx context.Context, params ResumeSession
 		return ResumeSessionResponse{}, fmt.Errorf("invalid session path: must be within sessions directory (sessionId=%q, resolved=%q, sessionsDir=%q)", params.SessionId, sessionPath, store.SessionsDir(agentDir))
 	}
 
-	// The live session is keyed by the canonical UUID (or, for a transcript
-	// with no UUID in its name, the path the client sent).
 	sessionID := params.SessionId
 	forkedAt := ""
 	if params.At != "" {
@@ -644,7 +641,7 @@ func (pa *firAgent) rehydrateForPrompt(ctx context.Context, sessionID string) (*
 
 	// No binding: sessionID may still be an explicit path or store UUID
 	// the client retained. Its client setup is unknown.
-	sessionPath := pa.resolveSessionFilePath(sessionID, defaultPromptCwd())
+	_, sessionPath := pa.identities().resolve(sessionID, defaultPromptCwd())
 	if sessionPath == "" {
 		return nil, nil // genuinely unknown — caller surfaces session-not-found
 	}
@@ -672,31 +669,6 @@ func (pa *firAgent) sessionMCPConfigs(cwd string) map[string]mcp.ServerConfig {
 		return nil
 	}
 	return loadProjectMCPConfigs(cwd, pa.options.MCPConfig)
-}
-
-// resolveSessionFilePath resolves a sessionID to an existing on-disk session
-// file path, or "" if none exists. It accepts either a bare UUID (resolved via
-// the path the client last named for it, else by searching known session
-// dirs) or an explicit path (validated to live within
-// a sessions directory).
-func (pa *firAgent) resolveSessionFilePath(sessionID, cwd string) string {
-	agentDir := resolveAgentDir()
-	if !isPathSessionID(sessionID) {
-		if h := pa.ids.hint(sessionID); h != "" {
-			if p := pa.resolveSessionFilePath(h, cwd); p != "" {
-				return p
-			}
-		}
-		return resolveSessionByUUID(sessionID, agentDir, cwd)
-	}
-	absPath, err := filepath.Abs(sessionID)
-	if err != nil {
-		return ""
-	}
-	if !isValidSessionPath(absPath, agentDir) || !fileExists(absPath) {
-		return ""
-	}
-	return absPath
 }
 
 // defaultPromptCwd returns the working directory to use when re-hydrating a
@@ -1162,7 +1134,7 @@ func isValidSessionPath(sessionPath, agentDir string) bool {
 }
 
 // resolveSessionByUUID searches known session directories for a session file
-// whose name contains the given UUID. Returns the full path if found, or "".
+// named by the given UUID (or file name without .jsonl). Returns the full path if found, or "".
 func resolveSessionByUUID(uuid, agentDir, cwd string) string {
 	// Build list of directories to search: cwd-specific dir first, then all dirs.
 	dirs := []string{agentDir}
@@ -1219,14 +1191,16 @@ func resolveSessionByUUID(uuid, agentDir, cwd string) string {
 	return ""
 }
 
-// findSessionFileByUUID looks for a .jsonl file containing the UUID in the given directory.
+// findSessionFileByUUID looks in dir for the transcript <timestamp>_<uuid>.jsonl
+// or <uuid>.jsonl. The match is exact: a fragment could hit another session.
 func findSessionFileByUUID(dir, uuid string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.Contains(e.Name(), uuid) && store.IsTranscriptName(e.Name()) {
+		if !e.IsDir() && store.IsTranscriptName(e.Name()) &&
+			(store.SessionIDFromFileName(e.Name()) == uuid || transcriptStem(e.Name()) == uuid) {
 			return filepath.Join(dir, e.Name())
 		}
 	}
@@ -1325,10 +1299,10 @@ func (pa *firAgent) forkSessionLocal(ctx context.Context, params ForkSessionRequ
 			at = live.session.SessionStore.ForkableLeafID()
 		}
 	} else {
-		sourcePath = pa.resolveSessionFilePath(parentID, cwd)
+		sourcePath = pa.findTranscript(parentID, cwd)
 	}
 	if sourcePath == "" {
-		return "", nil, fmt.Errorf("session %q not found", parentID)
+		return "", nil, newSessionNotFound(parentID)
 	}
 	if at == "" {
 		at = store.ForkableLeafIDOfFile(sourcePath)

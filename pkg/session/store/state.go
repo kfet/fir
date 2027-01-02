@@ -283,7 +283,8 @@ func BindHandle(agentDir, handle, sessionFile string) error {
 }
 
 // ResolveHandle returns the transcript handle points at, or "" when unbound
-// or the transcript no longer exists.
+// or the transcript no longer exists. A handle that points at a file which is
+// not a transcript (fir <= 1.91.3 could bind a sidecar) counts as unbound.
 func ResolveHandle(agentDir, handle string) string {
 	path := handlePath(agentDir, handle)
 	if path == "" {
@@ -294,7 +295,7 @@ func ResolveHandle(agentDir, handle string) string {
 		return ""
 	}
 	file := strings.TrimSpace(string(data))
-	if _, err := os.Stat(file); err != nil {
+	if !IsTranscriptName(filepath.Base(file)) || !fileExists(file) {
 		return ""
 	}
 	return file

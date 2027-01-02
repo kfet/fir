@@ -494,6 +494,10 @@ func (pa *firAgent) handleResumeArg(sessionID string, entry *firSession, args st
 		pa.sendAgentMessage(sessionID, "Invalid session path: must be within sessions directory")
 		return
 	}
+	if !store.IsTranscriptName(filepath.Base(sessionPath)) {
+		pa.sendAgentMessage(sessionID, "Invalid session path: not a session file")
+		return
+	}
 
 	if at != "" {
 		child, _, err := forkSessionAt(sessionPath, at, entry.cwd, store.DefaultSessionDir(entry.agentDir, entry.cwd))
